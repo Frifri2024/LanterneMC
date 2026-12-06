@@ -14,6 +14,7 @@ import fr.lanternemc.instance.InstanceManager;
 import fr.lanternemc.skin.SkinManager;
 import fr.lanternemc.ui.components.*;
 import fr.lanternemc.ui.dialogs.NewInstanceDialog;
+import fr.lanternemc.discord.DiscordPresence;
 
 import javax.swing.*;
 import javax.swing.filechooser.FileNameExtensionFilter;
@@ -426,6 +427,8 @@ public class LauncherFrame extends JFrame {
             @Override
             protected Integer doInBackground() throws Exception {
                 Process game = launchService.launch(instance, version, account);
+                DiscordPresence.showPlaying(instance.name, instance.versionId);
+
                 SwingUtilities.invokeLater(() -> {
                     setStatus(instance.name + " est lancée. Bon jeu !", 1000);
                     playButton.setText("EN JEU");
@@ -436,6 +439,7 @@ public class LauncherFrame extends JFrame {
             @Override
             protected void done() {
                 running = false;
+                DiscordPresence.showLauncher();
                 playButton.setText("JOUER");
                 try {
                     System.out.println("Minecraft s'est fermé (code " + get() + ")");
