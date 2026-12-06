@@ -32,7 +32,7 @@ if (Test-Path dist) { Remove-Item dist -Recurse -Force }
 & $jpackage `
   --type app-image `
   --name LanterneMC `
-  --app-version 1.0.0 `
+  --app-version 1.1.0 `
   --vendor "LanterneMC" `
   --input target\app `
   --main-jar LanterneMC.jar `

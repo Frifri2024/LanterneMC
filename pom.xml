@@ -6,7 +6,7 @@
 
     <groupId>fr.lanternemc</groupId>
     <artifactId>lanternemc</artifactId>
-    <version>1.0.0</version>
+    <version>1.1.0</version>
     <name>LanterneMC</name>
     <description>Un launcher Minecraft Java Edition libre, écrit en Java</description>
 
