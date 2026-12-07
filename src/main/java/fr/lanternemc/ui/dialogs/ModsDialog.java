@@ -7,8 +7,10 @@ import fr.lanternemc.mods.InstalledMod;
 import fr.lanternemc.mods.ModManager;
 import fr.lanternemc.mods.ModProject;
 import fr.lanternemc.mods.ModrinthApi;
+import fr.lanternemc.mods.SearchPage;
 import fr.lanternemc.ui.Theme;
 import fr.lanternemc.ui.components.Components;
+import fr.lanternemc.ui.components.Pagination;
 import fr.lanternemc.util.Http;
 
 import javax.imageio.ImageIO;
@@ -16,6 +18,7 @@ import javax.swing.*;
 import java.awt.*;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -36,6 +39,18 @@ public class ModsDialog extends JDialog {
     private final DefaultListModel<InstalledMod> installedModel = new DefaultListModel<>();
     private final JList<InstalledMod> installedList = new JList<>(installedModel);
     private final JButton installButton = Components.primaryButton("Installer");
+    private final Pagination pagination = new Pagination(this::loadPage);
+    private String currentQuery = "";
+    /** Numéro de la dernière requête : les réponses plus anciennes sont ignorées. */
+    private int requestId;
+
+    /** Dernières pages consultées, gardées en mémoire (revenir en arrière est instantané). */
+    private final Map<String, SearchPage> pageCache = new LinkedHashMap<>(16, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, SearchPage> eldest) {
+            return size() > 30;
+        }
+    };
     private final JLabel status = Components.label(" ", 13, Font.PLAIN, Theme.TEXT_DIM);
 
     /** Icônes des mods, téléchargées en arrière-plan. */
@@ -88,8 +103,9 @@ public class ModsDialog extends JDialog {
         installButton.addActionListener(e -> installSelected());
         installButton.setEnabled(false);
 
-        JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
-        actions.add(installButton);
+        JPanel actions = new JPanel(new BorderLayout());
+        actions.add(pagination, BorderLayout.CENTER);
+        actions.add(installButton, BorderLayout.EAST);
 
         JPanel panel = new JPanel(new BorderLayout(0, 10));
         panel.setBorder(BorderFactory.createEmptyBorder(12, 12, 6, 12));
@@ -134,28 +150,54 @@ public class ModsDialog extends JDialog {
 
     // ------------------------------------------------------------ Actions
 
+    /** Nouvelle recherche : on repart de la première page. */
     private void search() {
-        String query = searchField.getText().trim();
+        currentQuery = searchField.getText().trim();
+        loadPage(0);
+    }
+
+    /** Affiche une page de résultats (depuis le cache si on l'a déjà vue). */
+    private void loadPage(int page) {
+        String query = currentQuery;
+        String key = query + "#" + page;
+        int id = ++requestId;
+
+        SearchPage cached = pageCache.get(key);
+        if (cached != null) {
+            showPage(page, cached);
+            return;
+        }
+
+        pagination.setEnabled(false);
         status.setText(query.isEmpty() ? "Chargement des mods populaires..." : "Recherche de « " + query + " »...");
-        new SwingWorker<List<ModProject>, Void>() {
+        new SwingWorker<SearchPage, Void>() {
             @Override
-            protected List<ModProject> doInBackground() throws Exception {
-                return ModrinthApi.search(query, instance.loader.modrinthId, instance.versionId);
+            protected SearchPage doInBackground() throws Exception {
+                return ModrinthApi.search(query, instance.loader.modrinthId, instance.versionId, page);
             }
 
             @Override
             protected void done() {
+                if (id != requestId) return;   // une autre page a été demandée entre-temps
                 try {
-                    List<ModProject> list = get();
-                    results.clear();
-                    list.forEach(results::addElement);
-                    status.setText(list.isEmpty() ? "Aucun mod trouvé pour " + instance.displayVersion()
-                            : list.size() + " mods trouvés");
+                    SearchPage result = get();
+                    pageCache.put(key, result);
+                    showPage(page, result);
                 } catch (Exception e) {
                     status.setText("Erreur : " + rootMessage(e));
+                    pagination.setEnabled(true);
                 }
             }
         }.execute();
+    }
+
+    private void showPage(int page, SearchPage result) {
+        results.clear();
+        results.addAll(result.hits());
+        resultList.ensureIndexIsVisible(0);
+        pagination.update(page, result.total(), ModrinthApi.PAGE_SIZE);
+        status.setText(result.total() == 0 ? "Aucun mod trouvé pour " + instance.displayVersion()
+                : String.format("%,d mods", result.total()).replace(',', ' '));
     }
 
     private void installSelected() {
