@@ -5,7 +5,7 @@ import fr.lanternemc.config.Settings;
 import fr.lanternemc.game.Version;
 import fr.lanternemc.instance.Instance;
 import fr.lanternemc.instance.InstanceManager;
-import fr.lanternemc.loader.FabricInstaller;
+import fr.lanternemc.loader.Loaders;
 import fr.lanternemc.loader.ModLoader;
 import fr.lanternemc.ui.Icons;
 import fr.lanternemc.ui.Theme;
@@ -36,8 +36,8 @@ public class NewInstanceDialog extends JDialog {
     /** Distance (en pixels) du glissement à l'ouverture. */
     private static final int SLIDE = 24;
 
-    /** Versions compatibles Fabric, chargées une seule fois. */
-    private static Set<String> fabricVersions;
+    /** Versions de Minecraft compatibles avec chaque loader, chargées une seule fois. */
+    private static final java.util.Map<ModLoader, Set<String>> SUPPORTED = new java.util.EnumMap<>(ModLoader.class);
 
     private final List<Version> versions;
     private final Settings settings;
@@ -88,7 +88,7 @@ public class NewInstanceDialog extends JDialog {
         snapshotsBox.addActionListener(e -> fillVersions());
         oldBox.addActionListener(e -> fillVersions());
 
-        JPanel loaders = Components.transparent(new GridLayout(1, 0, 12, 0));
+        JPanel loaders = Components.transparent(new GridLayout(0, 2, 12, 12));
         for (ModLoader l : ModLoader.values()) {
             LoaderCard card = new LoaderCard(l);
             loaderCards.add(card);
@@ -204,19 +204,20 @@ public class NewInstanceDialog extends JDialog {
         onLoaderChanged();
     }
 
-    /** Fabric choisi : on charge la liste des versions compatibles (une seule fois). */
+    /** Loader choisi : on charge la liste des versions compatibles (une seule fois par loader). */
     private void onLoaderChanged() {
-        if (loader != ModLoader.FABRIC || fabricVersions != null) {
+        if (loader == ModLoader.VANILLA || SUPPORTED.containsKey(loader)) {
             fillVersions();
             return;
         }
+        ModLoader loading = loader;
         versionBox.removeAllItems();
         versionBox.setEnabled(false);
         createButton.setEnabled(false);
         new SwingWorker<Set<String>, Void>() {
             @Override
             protected Set<String> doInBackground() throws Exception {
-                return FabricInstaller.supportedGameVersions();
+                return Loaders.supportedGameVersions(loading);
             }
 
             @Override
@@ -224,11 +225,11 @@ public class NewInstanceDialog extends JDialog {
                 versionBox.setEnabled(true);
                 createButton.setEnabled(true);
                 try {
-                    fabricVersions = get();
+                    SUPPORTED.put(loading, get());
                     fillVersions();
                 } catch (Exception e) {
                     JOptionPane.showMessageDialog(NewInstanceDialog.this,
-                            "Impossible de charger les versions Fabric", "Erreur", JOptionPane.ERROR_MESSAGE);
+                            "Impossible de charger les versions " + loading.label, "Erreur", JOptionPane.ERROR_MESSAGE);
                     selectLoader(ModLoader.VANILLA);
                 }
             }
@@ -241,18 +242,18 @@ public class NewInstanceDialog extends JDialog {
 
     /** Versions proposées pour le loader choisi (allTypes = ignorer les cases Snapshots / Alpha). */
     private List<Version> available(boolean allTypes) {
-        boolean fabric = loader == ModLoader.FABRIC;
+        Set<String> supported = loader == ModLoader.VANILLA ? null : SUPPORTED.get(loader);
         List<Version> result = new ArrayList<>();
         for (Version v : versions) {
             boolean typeOk = allTypes || v.isRelease() || (v.isSnapshot() && snapshotsBox.isSelected())
                     || (v.isOld() && oldBox.isSelected());
-            if (typeOk && (!fabric || fabricVersions.contains(v.id()))) result.add(v);
+            if (typeOk && (supported == null || supported.contains(v.id()))) result.add(v);
         }
         return result;
     }
 
     private boolean versionsLoading() {
-        return loader == ModLoader.FABRIC && fabricVersions == null;
+        return loader != ModLoader.VANILLA && !SUPPORTED.containsKey(loader);
     }
 
     /** Remplit la liste complète (sans recherche). */
@@ -368,7 +369,8 @@ public class NewInstanceDialog extends JDialog {
         return switch (l) {
             case VANILLA -> "Le jeu officiel, sans mods";
             case FABRIC -> "Léger et rapide, mods Modrinth";
-            default -> "Avec mods";
+            case FORGE -> "Le plus de mods (1.7.10 et +)";
+            case NEOFORGE -> "Forge moderne (1.20.2 et +)";
         };
     }
 
