@@ -6,28 +6,45 @@ import fr.lanternemc.auth.Account;
 import fr.lanternemc.auth.OfflineAuth;
 import fr.lanternemc.config.LauncherPaths;
 import fr.lanternemc.config.Settings;
+import fr.lanternemc.discord.DiscordPresence;
 import fr.lanternemc.game.LaunchService;
 import fr.lanternemc.game.Version;
 import fr.lanternemc.game.VersionManifest;
 import fr.lanternemc.instance.Instance;
 import fr.lanternemc.instance.InstanceManager;
+import fr.lanternemc.loader.ModLoader;
 import fr.lanternemc.skin.SkinManager;
 import fr.lanternemc.ui.components.*;
-import fr.lanternemc.ui.dialogs.NewInstanceDialog;
-import fr.lanternemc.discord.DiscordPresence;
 import fr.lanternemc.ui.dialogs.ModsDialog;
+import fr.lanternemc.ui.dialogs.NewInstanceDialog;
 
 import javax.swing.*;
 import javax.swing.filechooser.FileNameExtensionFilter;
 import java.awt.*;
+import java.awt.image.BufferedImage;
 import java.lang.management.ManagementFactory;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
 
-/** Fenêtre principale. */
+/**
+ * Fenêtre principale.
+ *
+ *  ┌──────────────┬──────────────────────────────────────────┐
+ *  │  Logo        │  Salut, Pseudo !                         │
+ *  │  Profil      │  ┌────────────────────────────────────┐  │
+ *  │              │  │  Bannière de l'instance  [ JOUER ] │  │
+ *  │  Instances   │  └────────────────────────────────────┘  │
+ *  │  ...         │  ┌─ Personnage ──────┐ ┌─ Réglages ───┐  │
+ *  │  Dossier Logs│  └───────────────────┘ └──────────────┘  │
+ *  └──────────────┴──────────────────────────────────────────┘
+ */
 public class LauncherFrame extends JFrame {
+
+    private static final SimpleDateFormat DATE = new SimpleDateFormat("dd/MM/yyyy");
 
     private final Settings settings = Settings.load();
     private final LogWindow logWindow = new LogWindow();
@@ -37,26 +54,44 @@ public class LauncherFrame extends JFrame {
     private Instance selected;
     private boolean running;
 
-    private final SkinPreview skinPreview = new SkinPreview();
+    // Barre latérale
+    private final Avatar avatar = new Avatar(44);
     private final JTextField pseudoField = new JTextField(settings.pseudo);
-    private final JPanel instancesGrid = Components.transparent(new GridLayout(0, 3, 12, 12));
-    private final List<InstanceTile> tiles = new ArrayList<>();
-    private final JLabel welcomeLabel = Components.label("", 26, Font.BOLD, Color.WHITE);
-    private final JLabel selectedLabel = Components.label("Aucune instance", 18, Font.BOLD, Color.WHITE);
-    private final JSlider ramSlider;
-    private final JLabel ramLabel = Components.label("", 14, Font.BOLD, Color.WHITE);
-    private final JButton playButton = Components.primaryButton("JOUER");
-    private final JLabel statusLabel = Components.label("Prêt", 13, Font.PLAIN, Theme.TEXT_DIM);
+    private final JPanel instanceList = Components.transparent(null);
+    private final List<InstanceRow> rows = new ArrayList<>();
+    private final JLabel instanceCount = Components.label("", 11, Font.BOLD, Theme.TEXT_MUTED);
+
+    // Bannière
+    private final JLabel welcomeLabel = Components.label("", 26, Font.BOLD, Theme.TEXT);
+    private final HeroPanel hero = new HeroPanel(new BorderLayout());
+    private final JPanel chips = Components.transparent(new FlowLayout(FlowLayout.LEFT, 8, 0));
+    private final JLabel heroTitle = Components.label("", 40, Font.BOLD, Color.WHITE);
+    private final JLabel heroSubtitle = Components.label("", 14, Font.PLAIN, new Color(255, 255, 255, 190));
+    private final JLabel statusLabel = Components.label("Prêt", 13, Font.PLAIN, new Color(255, 255, 255, 170));
     private final JProgressBar progressBar = new JProgressBar(0, 1000);
+    private final JButton playButton = Components.primaryButton("JOUER");
+    private final JButton modsButton = Components.iconButton(Icons.MODS.of(20, Theme.TEXT), "Mods", 52);
+    private final JButton folderButton = Components.iconButton(Icons.FOLDER.of(20, Theme.TEXT), "Ouvrir le dossier", 52);
+    private final JButton moreButton = Components.iconButton(Icons.MORE.of(20, Theme.TEXT), "Plus d'options", 52);
+
+    // Cartes du bas
+    private final SkinPreview skinPreview = new SkinPreview();
+    private final JSlider ramSlider;
+    private final JLabel ramLabel = Components.label("", 15, Font.BOLD, Theme.TEXT);
+    private final JLabel loaderValue = Components.label("—", 13, Font.BOLD, Theme.TEXT);
+    private final JLabel createdValue = Components.label("—", 13, Font.BOLD, Theme.TEXT);
+    private final JLabel playedValue = Components.label("—", 13, Font.BOLD, Theme.TEXT);
 
     public LauncherFrame() {
         super(LanterneMC.NAME);
         setDefaultCloseOperation(EXIT_ON_CLOSE);
-        setSize(1100, 680);
-        setMinimumSize(new Dimension(980, 600));
+        setSize(1240, 780);
+        setMinimumSize(new Dimension(1080, 700));
         setLocationRelativeTo(null);
         Image logo = Theme.logo();
         if (logo != null) setIconImage(logo);
+        getRootPane().putClientProperty("JRootPane.titleBarBackground", Theme.BG);
+        getRootPane().putClientProperty("JRootPane.titleBarForeground", Theme.TEXT);
 
         int maxRam = totalRamMb();
         ramSlider = new JSlider(1024, maxRam, Math.min(Math.max(settings.defaultRamMb, 1024), maxRam));
@@ -64,7 +99,9 @@ public class LauncherFrame extends JFrame {
                 setStatus(label + "  " + done + "/" + total, (int) (1000L * done / total))));
 
         buildUi();
-        skinPreview.setSkin(SkinManager.load());
+        BufferedImage skin = SkinManager.load();
+        skinPreview.setSkin(skin);
+        avatar.setSkin(skin);
         refreshInstances();
         loadVersions();
         DiscordPresence.showLauncher();
@@ -74,153 +111,263 @@ public class LauncherFrame extends JFrame {
 
     private void buildUi() {
         BackgroundPanel root = new BackgroundPanel();
-        root.setLayout(new BorderLayout(22, 22));
-        root.setBorder(BorderFactory.createEmptyBorder(26, 30, 26, 30));
+        root.setLayout(new BorderLayout());
         setContentPane(root);
-
-        root.add(buildHeader(), BorderLayout.NORTH);
-        root.add(buildSkinCard(), BorderLayout.WEST);
-        root.add(buildInstancesPanel(), BorderLayout.CENTER);
-        root.add(buildBottomCard(), BorderLayout.SOUTH);
+        root.add(buildSidebar(), BorderLayout.WEST);
+        root.add(buildMain(), BorderLayout.CENTER);
     }
 
-    private JComponent buildHeader() {
-        JPanel titles = Components.transparent(null);
-        titles.setLayout(new BoxLayout(titles, BoxLayout.Y_AXIS));
-        titles.add(Components.label("LANTERNEMC", 34, Font.BOLD, Color.WHITE));
-        JLabel subtitle = Components.label("Minecraft Java Edition  ·  mode hors-ligne", 14, Font.PLAIN, Theme.TEXT_DIM);
-        subtitle.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 24));
-        titles.add(subtitle);
+    // ---------------------------------------------------------- Barre latérale
 
-        JPanel brand = Components.transparent(new FlowLayout(FlowLayout.LEFT, 14, 0));
+    private JComponent buildSidebar() {
+        JPanel sidebar = new JPanel(new BorderLayout(0, 14)) {
+            @Override
+            protected void paintComponent(Graphics g) {
+                g.setColor(Theme.SIDEBAR);
+                g.fillRect(0, 0, getWidth(), getHeight());
+                g.setColor(Theme.CARD_BORDER);
+                g.drawLine(getWidth() - 1, 0, getWidth() - 1, getHeight());
+            }
+        };
+        sidebar.setOpaque(false);
+        sidebar.setPreferredSize(new Dimension(276, 0));
+        sidebar.setBorder(BorderFactory.createEmptyBorder(22, 16, 16, 16));
+
+        // Logo
+        JPanel brand = Components.transparent(new FlowLayout(FlowLayout.LEFT, 10, 0));
         Image logo = Theme.logo();
-        if (logo != null) brand.add(new JLabel(new ImageIcon(logo.getScaledInstance(64, 64, Image.SCALE_SMOOTH))));
-        brand.add(titles);
+        if (logo != null) brand.add(new JLabel(new ImageIcon(logo.getScaledInstance(36, 36, Image.SCALE_SMOOTH))));
+        JPanel brandText = Components.transparent(new GridLayout(2, 1));
+        brandText.add(Components.label("LanterneMC", 17, Font.BOLD, Theme.TEXT));
+        brandText.add(Components.label("Version " + LanterneMC.VERSION, 11, Font.PLAIN, Theme.TEXT_MUTED));
+        brand.add(brandText);
 
-        JButton folderButton = Components.ghostButton("Dossier du launcher");
-        folderButton.addActionListener(e -> openFolder(LauncherPaths.ROOT));
-        JButton logsButton = Components.ghostButton("Logs");
-        logsButton.addActionListener(e -> logWindow.setVisible(true));
-
-        JPanel buttons = Components.transparent(new FlowLayout(FlowLayout.RIGHT, 10, 0));
-        buttons.add(folderButton);
-        buttons.add(logsButton);
-
-        JPanel header = Components.transparent(new BorderLayout());
-        header.add(brand, BorderLayout.WEST);
-        header.add(buttons, BorderLayout.EAST);
-        return header;
-    }
-
-    private JComponent buildSkinCard() {
-        Card card = new Card(new BorderLayout(0, 14));
-        card.setPreferredSize(new Dimension(270, 0));
-        card.add(Components.sectionTitle("TON PERSONNAGE"), BorderLayout.NORTH);
-        card.add(skinPreview, BorderLayout.CENTER);
-
-        pseudoField.putClientProperty(FlatClientProperties.PLACEHOLDER_TEXT, "Pseudo");
-        pseudoField.putClientProperty(FlatClientProperties.STYLE, "font: +3; margin: 6,10,6,10");
+        // Profil : avatar + pseudo
+        pseudoField.putClientProperty(FlatClientProperties.PLACEHOLDER_TEXT, "Ton pseudo");
+        pseudoField.putClientProperty(FlatClientProperties.STYLE, "font: bold +1; borderWidth: 0; focusWidth: 0;"
+                + "background: #FFFFFF0C; arc: 8; margin: 4,8,4,8");
         Components.onTextChange(pseudoField, this::updateWelcome);
 
-        JButton fileButton = new JButton("Fichier .png");
-        fileButton.putClientProperty(FlatClientProperties.STYLE, "margin: 4,4,4,4");
-        fileButton.addActionListener(e -> chooseSkinFile());
-        JButton playerButton = new JButton("D'un joueur");
-        playerButton.putClientProperty(FlatClientProperties.STYLE, "margin: 4,4,4,4");
-        playerButton.setToolTipText("Copier le skin d'un joueur premium à partir de son pseudo");
-        playerButton.addActionListener(e -> copySkinFromPlayer());
-        JButton removeButton = Components.ghostButton("Retirer le skin");
-        removeButton.addActionListener(e -> removeSkin());
+        JPanel profileText = Components.transparent(new BorderLayout(0, 4));
+        profileText.add(pseudoField, BorderLayout.CENTER);
+        profileText.add(Components.label("Compte hors-ligne", 11, Font.PLAIN, Theme.TEXT_MUTED), BorderLayout.SOUTH);
 
-        JPanel skinButtons = Components.transparent(new GridLayout(1, 2, 8, 0));
-        skinButtons.add(fileButton);
-        skinButtons.add(playerButton);
+        Card profile = new Card(new BorderLayout(12, 0), new Color(255, 255, 255, 10), 18);
+        profile.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
+        profile.add(avatar, BorderLayout.WEST);
+        profile.add(profileText, BorderLayout.CENTER);
 
-        JPanel controls = Components.transparent(new GridLayout(0, 1, 0, 8));
-        controls.add(pseudoField);
-        controls.add(skinButtons);
-        controls.add(removeButton);
-        card.add(controls, BorderLayout.SOUTH);
-        return card;
-    }
+        // En-tête de la liste
+        JButton addButton = Components.iconButton(Icons.PLUS.of(16, Theme.TEXT), "Nouvelle instance", 28);
+        addButton.addActionListener(e -> createInstance());
+        JPanel listHeader = Components.transparent(new BorderLayout());
+        JPanel listTitle = Components.transparent(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        listTitle.add(Components.sectionTitle("MES INSTANCES"));
+        listTitle.add(instanceCount);
+        listHeader.add(listTitle, BorderLayout.WEST);
+        listHeader.add(addButton, BorderLayout.EAST);
+        listHeader.setBorder(BorderFactory.createEmptyBorder(8, 0, 0, 0));
 
-    private JComponent buildInstancesPanel() {
-        JButton newButton = Components.primaryButton("+  Nouvelle instance");
-        newButton.putClientProperty(FlatClientProperties.STYLE, Theme.PRIMARY_BUTTON + "; font: bold +1; margin: 6,14,6,14");
-        newButton.addActionListener(e -> createInstance());
+        JPanel top = Components.transparent(null);
+        top.setLayout(new BoxLayout(top, BoxLayout.Y_AXIS));
+        for (JComponent c : new JComponent[]{brand, profile, listHeader}) {
+            c.setAlignmentX(Component.LEFT_ALIGNMENT);
+            top.add(c);
+            top.add(Box.createVerticalStrut(16));
+        }
 
-        JPanel titleRow = Components.transparent(new BorderLayout());
-        titleRow.add(welcomeLabel, BorderLayout.WEST);
-        titleRow.add(newButton, BorderLayout.EAST);
-
-        JPanel top = Components.transparent(new BorderLayout(0, 14));
-        top.add(titleRow, BorderLayout.NORTH);
-        top.add(Components.sectionTitle("MES INSTANCES"), BorderLayout.SOUTH);
-        updateWelcome();
-
-        JPanel gridHolder = Components.transparent(new BorderLayout());
-        gridHolder.add(instancesGrid, BorderLayout.NORTH);   // les tuiles gardent leur hauteur
-        JScrollPane scroll = new JScrollPane(gridHolder);
+        // Liste des instances (défile si besoin)
+        instanceList.setLayout(new BoxLayout(instanceList, BoxLayout.Y_AXIS));
+        JPanel listHolder = Components.transparent(new BorderLayout());
+        listHolder.add(instanceList, BorderLayout.NORTH);
+        JScrollPane scroll = new JScrollPane(listHolder);
         scroll.setOpaque(false);
         scroll.getViewport().setOpaque(false);
         scroll.setBorder(BorderFactory.createEmptyBorder());
         scroll.getVerticalScrollBar().setUnitIncrement(16);
+        scroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
 
-        JPanel panel = Components.transparent(new BorderLayout(0, 12));
-        panel.add(top, BorderLayout.NORTH);
-        panel.add(scroll, BorderLayout.CENTER);
-        return panel;
+        // Boutons du bas
+        JButton folder = Components.ghostButton("Dossier", Icons.FOLDER.of(16, Theme.TEXT_DIM));
+        folder.addActionListener(e -> openFolder(LauncherPaths.ROOT));
+        JButton logs = Components.ghostButton("Logs", Icons.TERMINAL.of(16, Theme.TEXT_DIM));
+        logs.addActionListener(e -> logWindow.setVisible(true));
+        JPanel bottom = Components.transparent(new GridLayout(1, 2, 8, 0));
+        bottom.add(folder);
+        bottom.add(logs);
+
+        sidebar.add(top, BorderLayout.NORTH);
+        sidebar.add(scroll, BorderLayout.CENTER);
+        sidebar.add(bottom, BorderLayout.SOUTH);
+        return sidebar;
     }
 
-    private JComponent buildBottomCard() {
-        Card card = new Card(new GridBagLayout());
-        GridBagConstraints c = new GridBagConstraints();
-        c.insets = new Insets(4, 6, 4, 6);
-        c.fill = GridBagConstraints.HORIZONTAL;
-        c.anchor = GridBagConstraints.WEST;
+    // ---------------------------------------------------------- Zone principale
 
-        c.gridx = 0; c.gridy = 0; c.weightx = 1;
-        card.add(Components.sectionTitle("INSTANCE"), c);
-        c.gridy = 1;
-        card.add(selectedLabel, c);
+    private JComponent buildMain() {
+        JPanel main = Components.transparent(new BorderLayout(0, 20));
+        main.setBorder(BorderFactory.createEmptyBorder(26, 28, 26, 28));
 
+        JPanel header = Components.transparent(new GridLayout(2, 1, 0, 2));
+        header.add(welcomeLabel);
+        header.add(Components.label("Prêt pour une nouvelle aventure ?", 14, Font.PLAIN, Theme.TEXT_DIM));
+        updateWelcome();
+
+        main.add(header, BorderLayout.NORTH);
+        main.add(buildHero(), BorderLayout.CENTER);
+        main.add(buildBottomCards(), BorderLayout.SOUTH);
+        return main;
+    }
+
+    private JComponent buildHero() {
+        hero.setMinimumSize(new Dimension(0, 250));
+
+        heroSubtitle.setBorder(BorderFactory.createEmptyBorder(2, 2, 0, 0));
+        progressBar.setForeground(Theme.GREEN_LIGHT);
+        progressBar.setBackground(new Color(255, 255, 255, 40));
+        progressBar.setPreferredSize(new Dimension(340, 6));
+        progressBar.setMaximumSize(new Dimension(340, 6));
+        progressBar.setVisible(false);
+
+        JPanel info = Components.transparent(null);
+        info.setLayout(new BoxLayout(info, BoxLayout.Y_AXIS));
+        for (JComponent c : new JComponent[]{heroTitle, heroSubtitle}) {
+            c.setAlignmentX(Component.LEFT_ALIGNMENT);
+            info.add(c);
+        }
+        info.add(Box.createVerticalStrut(16));
+        statusLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
+        progressBar.setAlignmentX(Component.LEFT_ALIGNMENT);
+        info.add(statusLabel);
+        info.add(Box.createVerticalStrut(8));
+        info.add(progressBar);
+
+        playButton.putClientProperty(FlatClientProperties.STYLE, Theme.PRIMARY_BUTTON + "; arc: 16; font: bold +6");
+        playButton.setIcon(Icons.PLAY.of(20, Color.WHITE));
+        playButton.setIconTextGap(12);
+        playButton.setPreferredSize(new Dimension(220, 60));
+        playButton.addActionListener(e -> {
+            if (selected == null) createInstance();
+            else play(selected);
+        });
+        modsButton.addActionListener(e -> {
+            if (selected != null) new ModsDialog(this, selected).setVisible(true);
+        });
+        folderButton.addActionListener(e -> {
+            if (selected != null) openFolder(selected.gameDir());
+        });
+        moreButton.addActionListener(e -> {
+            if (selected != null) buildMenu(selected).show(moreButton, 0, moreButton.getHeight() + 4);
+        });
+        for (JButton b : new JButton[]{modsButton, folderButton, moreButton}) {
+            b.putClientProperty(FlatClientProperties.STYLE, Theme.GHOST_BUTTON
+                    + "; arc: 16; background: #0000004D; hoverBackground: #00000080");
+        }
+
+        JPanel actions = Components.transparent(new FlowLayout(FlowLayout.RIGHT, 10, 0));
+        actions.add(modsButton);
+        actions.add(folderButton);
+        actions.add(moreButton);
+        actions.add(playButton);
+
+        JPanel bottom = Components.transparent(new BorderLayout(20, 0));
+        bottom.add(info, BorderLayout.CENTER);
+        bottom.add(actions, BorderLayout.EAST);
+
+        hero.add(chips, BorderLayout.NORTH);
+        hero.add(bottom, BorderLayout.SOUTH);
+        return hero;
+    }
+
+    private JComponent buildBottomCards() {
+        JPanel cards = Components.transparent(new GridLayout(1, 2, 20, 0));
+        cards.setPreferredSize(new Dimension(0, 218));
+        cards.add(buildSkinCard());
+        cards.add(buildSettingsCard());
+        return cards;
+    }
+
+    private JComponent buildSkinCard() {
+        skinPreview.setPreferredSize(new Dimension(120, 0));
+
+        JButton fileButton = Components.ghostButton("Importer un skin (.png)", Icons.UPLOAD.of(16, Theme.TEXT_DIM));
+        fileButton.addActionListener(e -> chooseSkinFile());
+        JButton playerButton = Components.ghostButton("Copier le skin d'un joueur", Icons.USER.of(16, Theme.TEXT_DIM));
+        playerButton.addActionListener(e -> copySkinFromPlayer());
+        JButton removeButton = Components.ghostButton("Retirer le skin", Icons.TRASH.of(16, Theme.TEXT_DIM));
+        removeButton.addActionListener(e -> removeSkin());
+
+        JPanel buttons = Components.transparent(new GridLayout(0, 1, 0, 8));
+        buttons.add(fileButton);
+        buttons.add(playerButton);
+        buttons.add(removeButton);
+
+        JPanel text = Components.transparent(new BorderLayout(0, 12));
+        JPanel titles = Components.transparent(new GridLayout(2, 1, 0, 4));
+        titles.add(Components.sectionTitle("PERSONNAGE"));
+        titles.add(Components.label("Ton skin, sur toutes tes instances", 13, Font.PLAIN, Theme.TEXT_DIM));
+        text.add(titles, BorderLayout.NORTH);
+        text.add(buttons, BorderLayout.CENTER);
+
+        Card card = new Card(new BorderLayout(18, 0));
+        card.add(skinPreview, BorderLayout.WEST);
+        card.add(text, BorderLayout.CENTER);
+        return card;
+    }
+
+    private JComponent buildSettingsCard() {
         ramSlider.setOpaque(false);
         ramSlider.setMinorTickSpacing(512);
         ramSlider.setSnapToTicks(true);
         ramSlider.addChangeListener(e -> onRamChanged());
         updateRamLabel();
-        JPanel ramRow = Components.transparent(new BorderLayout(10, 0));
-        ramRow.add(ramSlider, BorderLayout.CENTER);
-        ramRow.add(ramLabel, BorderLayout.EAST);
 
-        c.gridx = 1; c.gridy = 0; c.weightx = 0.8;
-        card.add(Components.sectionTitle("MÉMOIRE"), c);
-        c.gridy = 1;
-        card.add(ramRow, c);
+        JLabel ramTitle = Components.label("Mémoire allouée", 13, Font.PLAIN, Theme.TEXT_DIM);
+        ramTitle.setIcon(Icons.MEMORY.of(16, Theme.TEXT_DIM));
+        ramTitle.setIconTextGap(8);
+        JPanel ramHeader = Components.transparent(new BorderLayout());
+        ramHeader.add(ramTitle, BorderLayout.WEST);
+        ramHeader.add(ramLabel, BorderLayout.EAST);
 
-        progressBar.setForeground(Theme.GREEN);
-        progressBar.setPreferredSize(new Dimension(10, 6));
-        JPanel progressRow = Components.transparent(new BorderLayout(0, 6));
-        progressRow.add(statusLabel, BorderLayout.NORTH);
-        progressRow.add(progressBar, BorderLayout.CENTER);
+        JPanel infos = Components.transparent(new GridLayout(1, 3, 12, 0));
+        infos.add(infoBlock("Loader", loaderValue));
+        infos.add(infoBlock("Créée le", createdValue));
+        infos.add(infoBlock("Dernière partie", playedValue));
 
-        c.gridx = 0; c.gridy = 2; c.gridwidth = 2; c.insets = new Insets(14, 6, 2, 6);
-        card.add(progressRow, c);
+        JPanel content = Components.transparent(null);
+        content.setLayout(new BoxLayout(content, BoxLayout.Y_AXIS));
+        JLabel title = Components.sectionTitle("RÉGLAGES DE L'INSTANCE");
+        for (JComponent c : new JComponent[]{title, ramHeader, ramSlider, infos}) {
+            c.setAlignmentX(Component.LEFT_ALIGNMENT);
+        }
+        content.add(title);
+        content.add(Box.createVerticalStrut(18));
+        content.add(ramHeader);
+        content.add(Box.createVerticalStrut(6));
+        content.add(ramSlider);
+        content.add(Box.createVerticalStrut(18));
+        content.add(infos);
 
-        playButton.putClientProperty(FlatClientProperties.STYLE, Theme.PRIMARY_BUTTON + "; arc: 18; font: bold +10");
-        playButton.setPreferredSize(new Dimension(230, 90));
-        playButton.addActionListener(e -> play(selected));
-
-        c.gridx = 2; c.gridy = 0; c.gridheight = 3; c.gridwidth = 1; c.weightx = 0;
-        c.fill = GridBagConstraints.BOTH;
-        c.insets = new Insets(4, 18, 4, 4);
-        card.add(playButton, c);
+        Card card = new Card(new BorderLayout());
+        card.add(content, BorderLayout.NORTH);
         return card;
     }
+
+    /** Petit bloc "titre / valeur" sur fond légèrement plus clair. */
+    private static JComponent infoBlock(String title, JLabel value) {
+        Card block = new Card(new GridLayout(2, 1, 0, 4), new Color(255, 255, 255, 8), 14);
+        block.setBorder(BorderFactory.createEmptyBorder(10, 12, 10, 12));
+        block.add(Components.label(title, 11, Font.PLAIN, Theme.TEXT_MUTED));
+        block.add(value);
+        return block;
+    }
+
+    // ---------------------------------------------------------- Mises à jour de l'affichage
 
     private void updateWelcome() {
         String pseudo = pseudoField.getText().trim();
         welcomeLabel.setText(pseudo.isEmpty() ? "Bienvenue !" : "Salut, " + pseudo + " !");
+        avatar.setName(pseudo);
     }
 
     private void updateRamLabel() {
@@ -232,70 +379,112 @@ public class LauncherFrame extends JFrame {
         if (selected != null && !ramSlider.getValueIsAdjusting()) {
             selected.ramMb = ramSlider.getValue();
             saveInstance(selected);
+            updateHero();
         }
     }
 
     private void setStatus(String text, int progress) {
         statusLabel.setText(text);
         progressBar.setValue(progress);
+        progressBar.setVisible(running || (progress > 0 && progress < 1000));
     }
 
     private void updatePlayButton() {
-        playButton.setEnabled(selected != null && !running && !versions.isEmpty());
+        if (running) return;   // texte géré par play()
+        boolean hasInstance = selected != null;
+        playButton.setText(hasInstance ? "JOUER" : "CRÉER");
+        playButton.setIcon((hasInstance ? Icons.PLAY : Icons.PLUS).of(20, Color.WHITE));
+        playButton.setEnabled(!versions.isEmpty());
+    }
+
+    /** Remplit la bannière et la carte "Réglages" avec l'instance sélectionnée. */
+    private void updateHero() {
+        hero.setInstance(selected);
+        chips.removeAll();
+        boolean has = selected != null;
+        modsButton.setVisible(has && selected.loader != null && selected.loader.modrinthId != null);
+        folderButton.setVisible(has);
+        moreButton.setVisible(has);
+
+        if (!has) {
+            heroTitle.setText("Aucune instance");
+            heroSubtitle.setText("Crée ta première instance pour commencer à jouer.");
+            loaderValue.setText("—");
+            createdValue.setText("—");
+            playedValue.setText("—");
+        } else {
+            ModLoader loader = selected.loader == null ? ModLoader.VANILLA : selected.loader;
+            chips.add(new Chip(loader.label, new Color(0, 0, 0, 90), Color.WHITE));
+            chips.add(new Chip("Minecraft " + selected.versionId, new Color(0, 0, 0, 90), Color.WHITE));
+
+            heroTitle.setText(selected.name);
+            String played = selected.lastPlayed == 0 ? "Jamais lancée"
+                    : "Jouée le " + DATE.format(new Date(selected.lastPlayed));
+            heroSubtitle.setText(played + "   ·   " + String.format("%.1f Go de mémoire", selected.ramMb / 1024.0));
+
+            loaderValue.setText(selected.loaderVersion == null ? loader.label : loader.label + " " + selected.loaderVersion);
+            createdValue.setText(selected.createdAt == 0 ? "—" : DATE.format(new Date(selected.createdAt)));
+            playedValue.setText(selected.lastPlayed == 0 ? "Jamais" : DATE.format(new Date(selected.lastPlayed)));
+        }
+        chips.revalidate();
+        chips.repaint();
     }
 
     // =================================================================== Instances
 
     private void refreshInstances() {
         List<Instance> instances = InstanceManager.list();
-        instancesGrid.removeAll();
-        tiles.clear();
+        instanceList.removeAll();
+        rows.clear();
+        instanceCount.setText(String.valueOf(instances.size()));
 
         if (instances.isEmpty()) {
-            instancesGrid.add(Components.label("Aucune instance : clique sur « + Nouvelle instance ».",
-                    14, Font.PLAIN, Theme.TEXT_DIM));
+            JLabel empty = Components.label("<html>Aucune instance pour l'instant.<br>Clique sur + pour en créer une.</html>",
+                    12, Font.PLAIN, Theme.TEXT_MUTED);
+            empty.setBorder(BorderFactory.createEmptyBorder(6, 6, 6, 6));
+            instanceList.add(empty);
         }
         Instance toSelect = instances.isEmpty() ? null : instances.get(0);
         for (Instance instance : instances) {
-            InstanceTile tile = new InstanceTile(instance, this::select, this::play, buildMenu(instance));
-            tiles.add(tile);
-            instancesGrid.add(tile);
+            InstanceRow row = new InstanceRow(instance, this::select, this::play, buildMenu(instance));
+            row.setAlignmentX(Component.LEFT_ALIGNMENT);
+            rows.add(row);
+            instanceList.add(row);
             if (instance.folderName().equals(settings.lastInstance)) toSelect = instance;
         }
         select(toSelect);
-        instancesGrid.revalidate();
-        instancesGrid.repaint();
+        instanceList.revalidate();
+        instanceList.repaint();
     }
 
     private void select(Instance instance) {
         selected = instance;
-        for (InstanceTile tile : tiles) tile.setSelected(tile.instance() == instance);
-        if (instance == null) {
-            selectedLabel.setText("Aucune instance");
-        } else {
-            selectedLabel.setText(instance.name + "   ·   " + instance.displayVersion());
+        for (InstanceRow row : rows) row.setSelected(row.instance() == instance);
+        if (instance != null) {
             ramSlider.setValue(Math.min(instance.ramMb, ramSlider.getMaximum()));
             settings.lastInstance = instance.folderName();
             settings.save();
         }
+        updateHero();
         updatePlayButton();
     }
 
     private JPopupMenu buildMenu(Instance instance) {
         JPopupMenu menu = new JPopupMenu();
-        addMenuItem(menu, "Jouer", () -> play(instance));
+        addMenuItem(menu, "Jouer", Icons.PLAY, () -> play(instance));
         if (instance.loader != null && instance.loader.modrinthId != null) {
-            addMenuItem(menu, "Mods…", () -> new ModsDialog(this, instance).setVisible(true));
+            addMenuItem(menu, "Mods…", Icons.MODS, () -> new ModsDialog(this, instance).setVisible(true));
         }
-        addMenuItem(menu, "Ouvrir le dossier", () -> openFolder(instance.gameDir()));
-        addMenuItem(menu, "Renommer", () -> renameInstance(instance));
+        addMenuItem(menu, "Ouvrir le dossier", Icons.FOLDER, () -> openFolder(instance.gameDir()));
+        addMenuItem(menu, "Renommer", Icons.EDIT, () -> renameInstance(instance));
         menu.addSeparator();
-        addMenuItem(menu, "Supprimer", () -> deleteInstance(instance));
+        addMenuItem(menu, "Supprimer", Icons.TRASH, () -> deleteInstance(instance));
         return menu;
     }
 
-    private static void addMenuItem(JPopupMenu menu, String text, Runnable action) {
-        JMenuItem item = new JMenuItem(text);
+    private static void addMenuItem(JPopupMenu menu, String text, Icons icon, Runnable action) {
+        JMenuItem item = new JMenuItem(text, icon.of(15, Theme.TEXT_DIM));
+        item.setIconTextGap(10);
         item.addActionListener(e -> action.run());
         menu.add(item);
     }
@@ -344,13 +533,19 @@ public class LauncherFrame extends JFrame {
 
     // =================================================================== Skin
 
+    private void showSkin() {
+        BufferedImage skin = SkinManager.load();
+        skinPreview.setSkin(skin);
+        avatar.setSkin(skin);
+    }
+
     private void chooseSkinFile() {
         JFileChooser chooser = new JFileChooser();
         chooser.setFileFilter(new FileNameExtensionFilter("Skin Minecraft (*.png)", "png"));
         if (chooser.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) return;
         try {
             SkinManager.importFile(chooser.getSelectedFile());
-            skinPreview.setSkin(SkinManager.load());
+            showSkin();
         } catch (Exception e) {
             showError("Skin invalide", e);
         }
@@ -363,7 +558,7 @@ public class LauncherFrame extends JFrame {
         String name = input.trim();
         setStatus("Récupération du skin de " + name + "...", 0);
         runInBackground(() -> SkinManager.importFromPlayer(name), () -> {
-            skinPreview.setSkin(SkinManager.load());
+            showSkin();
             setStatus("Skin de " + name + " récupéré", 0);
         }, "Impossible de récupérer le skin");
     }
@@ -371,7 +566,7 @@ public class LauncherFrame extends JFrame {
     private void removeSkin() {
         try {
             SkinManager.remove();
-            skinPreview.setSkin(null);
+            showSkin();
         } catch (Exception e) {
             showError("Erreur", e);
         }
@@ -391,7 +586,7 @@ public class LauncherFrame extends JFrame {
             protected void done() {
                 try {
                     versions = get();
-                    setStatus("Prêt", 0);
+                    setStatus("Prêt à jouer", 0);
                 } catch (Exception e) {
                     showError("Impossible de charger les versions", e);
                 }
@@ -411,6 +606,7 @@ public class LauncherFrame extends JFrame {
         String pseudo = pseudoField.getText().trim();
         if (!OfflineAuth.isValidUsername(pseudo)) {
             JOptionPane.showMessageDialog(this, "Pseudo invalide (3 à 16 caractères : lettres, chiffres, _)");
+            pseudoField.requestFocusInWindow();
             return;
         }
         Version version = findVersion(instance.versionId);
@@ -426,16 +622,17 @@ public class LauncherFrame extends JFrame {
         Account account = OfflineAuth.login(pseudo);
 
         running = true;
-        updatePlayButton();
-        playButton.setText("LANCEMENT...");
+        playButton.setEnabled(false);
+        playButton.setText("LANCEMENT…");
+        setStatus("Préparation de " + instance.name + "...", 0);
         new SwingWorker<Integer, Void>() {
             @Override
             protected Integer doInBackground() throws Exception {
                 Process game = launchService.launch(instance, version, account);
                 DiscordPresence.showPlaying(instance.name, instance.versionId);
-
                 SwingUtilities.invokeLater(() -> {
                     setStatus(instance.name + " est lancée. Bon jeu !", 1000);
+                    progressBar.setVisible(false);
                     playButton.setText("EN JEU");
                 });
                 return game.waitFor();
@@ -445,10 +642,9 @@ public class LauncherFrame extends JFrame {
             protected void done() {
                 running = false;
                 DiscordPresence.showLauncher();
-                playButton.setText("JOUER");
                 try {
                     System.out.println("Minecraft s'est fermé (code " + get() + ")");
-                    setStatus("Prêt", 0);
+                    setStatus("Prêt à jouer", 0);
                 } catch (Exception e) {
                     showError("Le lancement a échoué", e);
                 }

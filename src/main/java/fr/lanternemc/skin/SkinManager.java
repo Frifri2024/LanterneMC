@@ -107,18 +107,40 @@ public final class SkinManager {
         }
 
         Path clientJar = LauncherPaths.VERSIONS.resolve(version.id()).resolve(version.id() + ".jar");
-        Files.writeString(packDir.resolve("pack.mcmeta"), packMcmeta(clientJar));
+        PackFormat format = packFormat(clientJar, version.id());
+        Files.writeString(packDir.resolve("pack.mcmeta"), format.mcmeta());
         Files.copy(SKIN_FILE, packDir.resolve("pack.png"));
 
         boolean modern = version.json().has("arguments");   // 1.13+ : "file/<nom>"
         String packId = modern ? "file/" + PACK_NAME : PACK_NAME;
-        enableInOptions(gameDir.resolve("options.txt"), packId, modern);
+        enableInOptions(gameDir.resolve("options.txt"), packId, modern, !format.known());
     }
 
-    /** pack.mcmeta avec le format lu dans version.json (dans le client.jar, 1.14+). */
-    private static String packMcmeta(Path clientJar) {
+    /**
+     * Format du pack. known = on est sûr qu'il correspond au jeu.
+     * Important : un pack compatible ne doit PAS être dans incompatibleResourcePacks,
+     * sinon certaines versions (1.14, 1.15…) le désactivent.
+     */
+    private record PackFormat(int format, boolean newStyle, boolean known) {
+        String mcmeta() {
+            JsonObject pack = new JsonObject();
+            pack.addProperty("pack_format", format);
+            if (newStyle) {
+                pack.addProperty("min_format", format);
+                pack.addProperty("max_format", format);
+            }
+            pack.addProperty("description", "Skin LanterneMC");
+            JsonObject root = new JsonObject();
+            root.add("pack", pack);
+            return root.toString();
+        }
+    }
+
+    /** Lu dans version.json du client.jar (1.14+), sinon déduit du numéro de version (1.6 à 1.13). */
+    private static PackFormat packFormat(Path clientJar, String versionId) {
         int format = 3;
         boolean newStyle = false;
+        boolean found = false;
         try (ZipFile zip = new ZipFile(clientJar.toFile())) {
             ZipEntry entry = zip.getEntry("version.json");
             if (entry != null) {
@@ -133,28 +155,46 @@ public final class SkinManager {
                         format = pv.getAsJsonObject().get("resource_major").getAsInt();
                         newStyle = true;
                     }
+                    found = true;
                 }
             }
         } catch (Exception ignored) {
         }
 
-        JsonObject pack = new JsonObject();
-        pack.addProperty("pack_format", format);
-        if (newStyle) {
-            pack.addProperty("min_format", format);
-            pack.addProperty("max_format", format);
+        if (found) return new PackFormat(format, newStyle, true);
+
+        // Anciennes versions sans version.json : 1.6-1.8 → 1, 1.9-1.10 → 2, 1.11-1.12 → 3, 1.13 → 4
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("^1\\.(\\d+)").matcher(versionId);
+        if (m.find()) {
+            int minor = Integer.parseInt(m.group(1));
+            int guess = minor <= 8 ? 1 : minor <= 10 ? 2 : minor <= 12 ? 3 : 4;
+            return new PackFormat(guess, false, true);
         }
-        pack.addProperty("description", "Skin LanterneMC");
-        JsonObject root = new JsonObject();
-        root.add("pack", pack);
-        return root.toString();
+        return new PackFormat(3, false, false);   // snapshot inconnu : on force l'activation
     }
 
-    private static void enableInOptions(Path options, String packId, boolean withVanilla) throws IOException {
+    private static void enableInOptions(Path options, String packId, boolean withVanilla, boolean forceIncompatible)
+            throws IOException {
         List<String> lines = Files.exists(options) ? new ArrayList<>(Files.readAllLines(options)) : new ArrayList<>();
         addToList(lines, "resourcePacks", packId, withVanilla);
-        addToList(lines, "incompatibleResourcePacks", packId, false);   // accepté même si le format diffère
+        if (forceIncompatible) {
+            addToList(lines, "incompatibleResourcePacks", packId, false);   // accepté même si le format diffère
+        } else {
+            removeFromList(lines, "incompatibleResourcePacks", packId);
+        }
         Files.write(options, lines);
+    }
+
+    private static void removeFromList(List<String> lines, String key, String packId) {
+        for (int i = 0; i < lines.size(); i++) {
+            if (!lines.get(i).startsWith(key + ":")) continue;
+            try {
+                JsonArray list = JsonParser.parseString(lines.get(i).substring(key.length() + 1)).getAsJsonArray();
+                list.remove(new JsonPrimitive(packId));
+                lines.set(i, key + ":" + list);
+            } catch (Exception ignored) {
+            }
+        }
     }
 
     /** Ajoute le pack à la fin de la liste (= priorité la plus haute). */
