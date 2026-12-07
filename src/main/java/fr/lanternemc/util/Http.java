@@ -10,8 +10,14 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 
+import fr.lanternemc.LanterneMC;
+
 /** Requêtes HTTP simples (un seul HttpClient partagé par tout le launcher). */
 public final class Http {
+
+    /** Modrinth demande un User-Agent qui identifie le projet. */
+    private static final String USER_AGENT =
+            "LanterneMC/" + LanterneMC.VERSION + " (github.com/Frifri2024/LanterneMC)";
 
     public static final HttpClient CLIENT = HttpClient.newBuilder()
             .followRedirects(HttpClient.Redirect.NORMAL)
@@ -22,7 +28,7 @@ public final class Http {
 
     public static HttpRequest.Builder request(String url) {
         return HttpRequest.newBuilder(URI.create(url))
-                .header("User-Agent", "LanterneMC")
+                .header("User-Agent", USER_AGENT)
                 .timeout(Duration.ofMinutes(5));
     }
 
