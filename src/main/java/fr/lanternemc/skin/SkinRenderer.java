@@ -44,6 +44,16 @@ public final class SkinRenderer {
         return out;
     }
 
+    /** Tête du skin (visage + couche chapeau), 8 × 8 pixels. */
+    public static BufferedImage renderHead(BufferedImage skin) {
+        BufferedImage out = new BufferedImage(8, 8, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = out.createGraphics();
+        g.drawImage(skin, 0, 0, 8, 8, 8, 8, 16, 16, null);
+        g.drawImage(skin, 0, 0, 8, 8, 40, 8, 48, 16, null);
+        g.dispose();
+        return out;
+    }
+
     private static void part(Graphics2D g, BufferedImage skin, int sx, int sy, int w, int h,
                              int dx, int dy, boolean mirror) {
         int left = mirror ? dx + w : dx;
