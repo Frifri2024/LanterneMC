@@ -5,7 +5,7 @@ import fr.lanternemc.download.Downloader;
 import fr.lanternemc.download.ProgressListener;
 import fr.lanternemc.instance.Instance;
 import fr.lanternemc.instance.InstanceManager;
-import fr.lanternemc.loader.FabricInstaller;
+import fr.lanternemc.loader.Loaders;
 import fr.lanternemc.loader.ModLoader;
 import fr.lanternemc.skin.SkinManager;
 
@@ -25,15 +25,18 @@ public class LaunchService {
         Path gameDir = instance.gameDir();
         InstalledVersion installed = new GameInstaller(downloader).install(version, gameDir);
 
-        if (instance.loader == ModLoader.FABRIC) {
-            if (instance.loaderVersion == null) {   // on fixe la version de Fabric au premier lancement
-                instance.loaderVersion = FabricInstaller.latestLoader(version.id());
+        // Java du jeu (Forge en a aussi besoin pour son installateur)
+        Path java = new JavaRuntimeManager(downloader).getJava(installed.json());
+
+        ModLoader loader = instance.loader == null ? ModLoader.VANILLA : instance.loader;
+        if (loader != ModLoader.VANILLA) {
+            if (instance.loaderVersion == null) {   // on fixe la version du loader au premier lancement
+                instance.loaderVersion = Loaders.latestVersion(loader, version.id());
                 InstanceManager.save(instance);
             }
-            installed = new FabricInstaller(downloader).install(installed, instance.loaderVersion);
+            installed = Loaders.install(loader, instance.loaderVersion, installed, java, downloader);
         }
 
-        Path java = new JavaRuntimeManager(downloader).getJava(installed.json());
         SkinManager.applyToGame(installed, gameDir);
         return GameLauncher.launch(installed, account, instance.ramMb, java, gameDir);
     }

@@ -118,7 +118,7 @@ public class FabricInstaller {
     }
 
     /** Retrouve "groupe:artefact" à partir du chemin d'un jar dans libraries/ (null pour client.jar). */
-    private static String keyFromPath(Path jar) {
+    static String keyFromPath(Path jar) {
         Path libs = LauncherPaths.LIBRARIES.toAbsolutePath();
         Path abs = jar.toAbsolutePath();
         if (!abs.startsWith(libs)) return null;
