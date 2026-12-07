@@ -29,8 +29,7 @@ public final class DiscordPresence {
 
     /** Application ID copié depuis https://discord.com/developers/applications */
     private static final String CLIENT_ID = "1579283583389007988";
-    /** Nom de l'image envoyée dans Rich Presence > Art Assets. */
-    private static final String LOGO = "logo";
+    private static final String LOGO = "https://raw.githubusercontent.com/Frifri2024/LanterneMC/main/docs/logo.png";
     private static final String GITHUB = "https://github.com/Frifri2024/LanterneMC";
 
     private static final int OP_HANDSHAKE = 0;
@@ -58,6 +57,7 @@ public final class DiscordPresence {
     }
 
     private static void update(String details, String state, Long startSeconds) {
+        System.out.println("Discord : envoi du statut \"" + details + "\"");
         EXECUTOR.execute(() -> {
             JsonObject activity = new JsonObject();
             activity.addProperty("details", details);
@@ -90,11 +90,18 @@ public final class DiscordPresence {
             for (int attempt = 0; attempt < 2; attempt++) {
                 try {
                     if (pipe == null) pipe = connect();
-                    if (pipe == null) return;   // Discord n'est pas ouvert
+                    if (pipe == null) {
+                        System.out.println("Discord : application Discord introuvable (pas lancée ?)");
+                        return;
+                    }
                     pipe.send(OP_FRAME, payload.toString());
-                    pipe.receive();
+                    String response = pipe.receive();
+                    System.out.println(response.contains("\"ERROR\"")
+                            ? "Discord : erreur " + response
+                            : "Discord : statut mis à jour (" + details + ")");
                     return;
                 } catch (IOException e) {
+                    System.out.println("Discord : connexion perdue (" + e.getMessage() + ")");
                     close();
                 }
             }
@@ -104,7 +111,6 @@ public final class DiscordPresence {
     // ------------------------------------------------------------ Connexion
 
     private static Pipe connect() {
-        if (CLIENT_ID.startsWith("COLLE")) return null;
         for (int i = 0; i < 10; i++) {
             try {
                 Pipe p = OS.current() == OS.WINDOWS ? new WindowsPipe(i) : UnixPipe.open(i);
@@ -114,9 +120,10 @@ public final class DiscordPresence {
                 hello.addProperty("client_id", CLIENT_ID);
                 p.send(OP_HANDSHAKE, hello.toString());
                 p.receive();   // READY
+                System.out.println("Discord : connecté (discord-ipc-" + i + ")");
                 return p;
-            } catch (IOException ignored) {
-                // canal suivant
+            } catch (IOException e) {
+                if (i == 0) System.out.println("Discord : discord-ipc-0 indisponible (" + e.getMessage() + ")");
             }
         }
         return null;

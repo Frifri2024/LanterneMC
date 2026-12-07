@@ -66,6 +66,7 @@ public class LauncherFrame extends JFrame {
         skinPreview.setSkin(SkinManager.load());
         refreshInstances();
         loadVersions();
+        DiscordPresence.showLauncher();
     }
 
     // =================================================================== Interface
