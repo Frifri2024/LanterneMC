@@ -16,21 +16,27 @@ import java.util.List;
 public final class ModrinthApi {
 
     private static final String API = "https://api.modrinth.com/v2/";
+    /** Résultats par page (100 maximum chez Modrinth). */
+    public static final int PAGE_SIZE = 30;
 
     private ModrinthApi() {}
 
-    /** Recherche des mods compatibles avec ce loader et cette version (populaires si query est vide). */
-    public static List<ModProject> search(String query, String loader, String gameVersion) throws IOException {
+    /**
+     * Une page de mods compatibles avec ce loader et cette version (les plus populaires si query est vide).
+     * @param page numéro de page, à partir de 0
+     */
+    public static SearchPage search(String query, String loader, String gameVersion, int page) throws IOException {
         String facets = "[[\"project_type:mod\"],[\"categories:" + loader + "\"],[\"versions:" + gameVersion + "\"]]";
-        String url = API + "search?limit=40"
+        String url = API + "search?limit=" + PAGE_SIZE + "&offset=" + page * PAGE_SIZE
                 + "&index=" + (query.isBlank() ? "downloads" : "relevance")
                 + "&query=" + encode(query)
                 + "&facets=" + encode(facets);
 
-        List<ModProject> result = new ArrayList<>();
-        for (JsonElement e : Http.getJson(url).getAsJsonArray("hits")) {
+        JsonObject response = Http.getJson(url);
+        List<ModProject> hits = new ArrayList<>();
+        for (JsonElement e : response.getAsJsonArray("hits")) {
             JsonObject hit = e.getAsJsonObject();
-            result.add(new ModProject(
+            hits.add(new ModProject(
                     hit.get("project_id").getAsString(),
                     hit.get("title").getAsString(),
                     text(hit, "author"),
@@ -38,7 +44,8 @@ public final class ModrinthApi {
                     hit.has("downloads") ? hit.get("downloads").getAsLong() : 0,
                     text(hit, "icon_url")));
         }
-        return result;
+        int total = response.has("total_hits") ? response.get("total_hits").getAsInt() : hits.size();
+        return new SearchPage(hits, total);
     }
 
     /** Version la plus récente d'un mod pour ce loader et cette version de Minecraft (null si aucune). */
