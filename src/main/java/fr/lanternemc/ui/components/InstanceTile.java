@@ -101,7 +101,7 @@ public class InstanceTile extends JComponent {
         g2.drawString(shorten(g2, instance.name, w - tx - 10), tx, iy + 17);
         g2.setColor(Theme.TEXT_DIM);
         g2.setFont(getFont().deriveFont(13f));
-        g2.drawString("Minecraft " + instance.versionId, tx, iy + 36);
+        g2.drawString(instance.displayVersion(), tx, iy + 36);
         g2.setFont(getFont().deriveFont(11f));
         String played = instance.lastPlayed == 0 ? "Jamais lancée"
                 : "Jouée le " + new SimpleDateFormat("dd/MM/yyyy").format(new Date(instance.lastPlayed));

@@ -4,6 +4,7 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import fr.lanternemc.config.LauncherPaths;
 import fr.lanternemc.util.FileUtil;
+import fr.lanternemc.loader.ModLoader;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -45,10 +46,11 @@ public final class InstanceManager {
         return result;
     }
 
-    public static Instance create(String name, String versionId, int ramMb) throws IOException {
+    public static Instance create(String name, String versionId, ModLoader loader, int ramMb) throws IOException {
         Instance instance = new Instance();
         instance.name = name;
         instance.versionId = versionId;
+        instance.loader = loader;
         instance.ramMb = ramMb;
         instance.createdAt = System.currentTimeMillis();
         instance.dir = uniqueFolder(name);

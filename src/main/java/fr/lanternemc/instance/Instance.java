@@ -1,5 +1,7 @@
 package fr.lanternemc.instance;
 
+import fr.lanternemc.loader.ModLoader;
+
 import java.nio.file.Path;
 
 /**
@@ -12,6 +14,8 @@ public class Instance {
 
     public String name;
     public String versionId;
+    public ModLoader loader = ModLoader.VANILLA;
+    public String loaderVersion;   // null = dernière version stable au prochain lancement
     public int ramMb = 4096;
     public long createdAt;
     public long lastPlayed;   // 0 = jamais lancée
@@ -25,6 +29,11 @@ public class Instance {
 
     public Path gameDir() {
         return dir.resolve("minecraft");
+    }
+
+    /** "Minecraft 1.21.4" ou "Fabric 1.21.4". */
+    public String displayVersion() {
+        return (loader == null || loader == ModLoader.VANILLA ? "Minecraft" : loader.label) + " " + versionId;
     }
 
     /** Identifiant stable de l'instance = nom de son dossier. */
