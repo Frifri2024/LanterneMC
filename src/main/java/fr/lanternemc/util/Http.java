@@ -59,6 +59,14 @@ public final class Http {
         return JsonParser.parseString(r.body()).getAsJsonObject();
     }
 
+    /** POST d'un JSON, renvoie la réponse (doit être 200). */
+    public static String postJson(String url, String json) throws IOException {
+        HttpResponse<String> r = send(request(url).header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(json)).build(), HttpResponse.BodyHandlers.ofString());
+        if (r.statusCode() != 200) throw new IOException("HTTP " + r.statusCode() + " : " + url);
+        return r.body();
+    }
+
     public static byte[] getBytes(String url) throws IOException {
         HttpResponse<byte[]> r = send(request(url).GET().build(), HttpResponse.BodyHandlers.ofByteArray());
         if (r.statusCode() != 200) throw new IOException("HTTP " + r.statusCode() + " : " + url);
