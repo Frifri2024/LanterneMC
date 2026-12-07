@@ -272,7 +272,7 @@ public class LauncherFrame extends JFrame {
         if (instance == null) {
             selectedLabel.setText("Aucune instance");
         } else {
-            selectedLabel.setText(instance.name + "   ·   " + instance.versionId);
+            selectedLabel.setText(instance.name + "   ·   " + instance.displayVersion());
             ramSlider.setValue(Math.min(instance.ramMb, ramSlider.getMaximum()));
             settings.lastInstance = instance.folderName();
             settings.save();
