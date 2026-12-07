@@ -31,6 +31,8 @@ public final class DiscordPresence {
     private static final String CLIENT_ID = "1579283583389007988";
     private static final String LOGO = "https://raw.githubusercontent.com/Frifri2024/LanterneMC/main/docs/logo.png";
     private static final String GITHUB = "https://github.com/Frifri2024/LanterneMC";
+    /** Signature affichée dans le statut. */
+    private static final String AUTHOR = "By Frifri";
 
     private static final int OP_HANDSHAKE = 0;
     private static final int OP_FRAME = 1;
@@ -48,12 +50,12 @@ public final class DiscordPresence {
 
     /** Statut affiché quand on est dans le launcher. */
     public static void showLauncher() {
-        update("Dans le launcher", null, null);
+        update("Dans le launcher", AUTHOR, null);
     }
 
     /** Statut affiché pendant une partie. */
     public static void showPlaying(String instanceName, String versionId) {
-        update("Joue à " + instanceName, "Minecraft " + versionId, System.currentTimeMillis() / 1000);
+        update("Joue à " + instanceName, "Minecraft " + versionId + " · " + AUTHOR, System.currentTimeMillis() / 1000);
     }
 
     private static void update(String details, String state, Long startSeconds) {
@@ -69,7 +71,7 @@ public final class DiscordPresence {
             }
             JsonObject assets = new JsonObject();
             assets.addProperty("large_image", LOGO);
-            assets.addProperty("large_text", "LanterneMC");
+            assets.addProperty("large_text", "LanterneMC · " + AUTHOR);
             activity.add("assets", assets);
             JsonObject button = new JsonObject();
             button.addProperty("label", "LanterneMC sur GitHub");
