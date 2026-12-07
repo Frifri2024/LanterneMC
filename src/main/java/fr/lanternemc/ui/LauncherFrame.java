@@ -15,6 +15,7 @@ import fr.lanternemc.skin.SkinManager;
 import fr.lanternemc.ui.components.*;
 import fr.lanternemc.ui.dialogs.NewInstanceDialog;
 import fr.lanternemc.discord.DiscordPresence;
+import fr.lanternemc.ui.dialogs.ModsDialog;
 
 import javax.swing.*;
 import javax.swing.filechooser.FileNameExtensionFilter;
@@ -283,6 +284,9 @@ public class LauncherFrame extends JFrame {
     private JPopupMenu buildMenu(Instance instance) {
         JPopupMenu menu = new JPopupMenu();
         addMenuItem(menu, "Jouer", () -> play(instance));
+        if (instance.loader != null && instance.loader.modrinthId != null) {
+            addMenuItem(menu, "Mods…", () -> new ModsDialog(this, instance).setVisible(true));
+        }
         addMenuItem(menu, "Ouvrir le dossier", () -> openFolder(instance.gameDir()));
         addMenuItem(menu, "Renommer", () -> renameInstance(instance));
         menu.addSeparator();

@@ -1,0 +1,132 @@
+package fr.lanternemc.mods;
+
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.reflect.TypeToken;
+import fr.lanternemc.download.DownloadTask;
+import fr.lanternemc.download.Downloader;
+import fr.lanternemc.instance.Instance;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.*;
+
+/** Installe et supprime les mods Modrinth d'une instance (dossier minecraft/mods). */
+public class ModManager {
+
+    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+
+    private final Instance instance;
+    private final String loader;
+    private final Path modsDir;
+    private final Path listFile;
+    private final Downloader downloader;
+    private final Map<String, InstalledMod> mods = new LinkedHashMap<>();
+
+    public ModManager(Instance instance, Downloader downloader) {
+        this.instance = instance;
+        this.loader = instance.loader.modrinthId;
+        this.modsDir = instance.gameDir().resolve("mods");
+        this.listFile = instance.dir().resolve("mods.json");
+        this.downloader = downloader;
+        load();
+    }
+
+    public Path modsDir() {
+        return modsDir;
+    }
+
+    public List<InstalledMod> installed() {
+        List<InstalledMod> list = new ArrayList<>(mods.values());
+        list.sort(Comparator.comparing(m -> m.title().toLowerCase()));
+        return list;
+    }
+
+    public boolean isInstalled(String projectId) {
+        return mods.containsKey(projectId);
+    }
+
+    /** Installe un mod et ses dépendances obligatoires. Renvoie les noms des mods ajoutés. */
+    public List<String> install(String projectId, String title) throws IOException {
+        List<String> added = new ArrayList<>();
+        install(projectId, title, null, added, new HashSet<>());
+        save();
+        return added;
+    }
+
+    private void install(String projectId, String title, String versionId, List<String> added, Set<String> seen)
+            throws IOException {
+        if (!seen.add(projectId) || mods.containsKey(projectId)) return;
+
+        JsonObject version = versionId != null
+                ? ModrinthApi.version(versionId)
+                : ModrinthApi.latestVersion(projectId, loader, instance.versionId);
+        if (version == null) {
+            throw new IOException("« " + title + " » n'existe pas pour " + instance.displayVersion());
+        }
+
+        // Fichier principal de la version
+        JsonObject file = null;
+        for (JsonElement e : version.getAsJsonArray("files")) {
+            JsonObject f = e.getAsJsonObject();
+            if (file == null || f.get("primary").getAsBoolean()) file = f;
+        }
+        if (file == null) throw new IOException("Aucun fichier à télécharger pour « " + title + " »");
+
+        String fileName = file.get("filename").getAsString();
+        downloader.download(new DownloadTask(file.get("url").getAsString(), modsDir.resolve(fileName),
+                file.getAsJsonObject("hashes").get("sha1").getAsString(), file.get("size").getAsLong()));
+        mods.put(projectId, new InstalledMod(projectId, title, version.get("id").getAsString(),
+                version.get("version_number").getAsString(), fileName));
+        added.add(title);
+        System.out.println("Mod installé : " + title + " (" + fileName + ")");
+
+        // Dépendances obligatoires (ex : Fabric API)
+        for (JsonElement e : version.getAsJsonArray("dependencies")) {
+            JsonObject dep = e.getAsJsonObject();
+            if (!"required".equals(dep.get("dependency_type").getAsString())) continue;
+            String depVersion = dep.has("version_id") && !dep.get("version_id").isJsonNull()
+                    ? dep.get("version_id").getAsString() : null;
+            String depProject = dep.has("project_id") && !dep.get("project_id").isJsonNull()
+                    ? dep.get("project_id").getAsString() : null;
+            if (depProject == null && depVersion != null) {
+                depProject = ModrinthApi.version(depVersion).get("project_id").getAsString();
+            }
+            if (depProject == null) continue;
+            try {
+                install(depProject, ModrinthApi.projectTitle(depProject), depVersion, added, seen);
+            } catch (IOException ex) {
+                System.out.println("Dépendance ignorée : " + ex.getMessage());
+            }
+        }
+    }
+
+    public void remove(String projectId) throws IOException {
+        InstalledMod mod = mods.remove(projectId);
+        if (mod != null) Files.deleteIfExists(modsDir.resolve(mod.fileName()));
+        save();
+    }
+
+    // ------------------------------------------------------------ mods.json
+
+    private void load() {
+        try {
+            if (!Files.exists(listFile)) return;
+            Map<String, InstalledMod> saved = GSON.fromJson(Files.readString(listFile),
+                    new TypeToken<Map<String, InstalledMod>>() {}.getType());
+            if (saved == null) return;
+            // On oublie les mods dont le fichier a été supprimé à la main
+            saved.values().removeIf(m -> !Files.exists(modsDir.resolve(m.fileName())));
+            mods.putAll(saved);
+        } catch (Exception e) {
+            System.out.println("mods.json illisible : " + e.getMessage());
+        }
+    }
+
+    private void save() throws IOException {
+        Files.writeString(listFile, GSON.toJson(mods));
+    }
+}
