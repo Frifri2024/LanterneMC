@@ -17,6 +17,7 @@ import fr.lanternemc.skin.SkinManager;
 import fr.lanternemc.ui.components.*;
 import fr.lanternemc.ui.dialogs.ModsDialog;
 import fr.lanternemc.ui.dialogs.NewInstanceDialog;
+import fr.lanternemc.ui.dialogs.ExportDialog;
 
 import javax.swing.*;
 import javax.swing.filechooser.FileNameExtensionFilter;
@@ -476,6 +477,7 @@ public class LauncherFrame extends JFrame {
             addMenuItem(menu, "Mods…", Icons.MODS, () -> new ModsDialog(this, instance).setVisible(true));
         }
         addMenuItem(menu, "Ouvrir le dossier", Icons.FOLDER, () -> openFolder(instance.gameDir()));
+        addMenuItem(menu, "Exporter le pack…", Icons.UPLOAD, () -> new ExportDialog(this, instance).showDialog());
         addMenuItem(menu, "Renommer", Icons.EDIT, () -> renameInstance(instance));
         menu.addSeparator();
         addMenuItem(menu, "Supprimer", Icons.TRASH, () -> deleteInstance(instance));

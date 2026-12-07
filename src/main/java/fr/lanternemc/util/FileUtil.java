@@ -20,8 +20,13 @@ public final class FileUtil {
 
     /** Empreinte SHA-1 d'un fichier, en hexadécimal (format utilisé par Mojang). */
     public static String sha1(Path file) throws IOException {
+        return hash(file, "SHA-1");
+    }
+
+    /** Empreinte d'un fichier ("SHA-1", "SHA-512"…), en hexadécimal. */
+    public static String hash(Path file, String algorithm) throws IOException {
         try (InputStream in = Files.newInputStream(file)) {
-            MessageDigest digest = MessageDigest.getInstance("SHA-1");
+            MessageDigest digest = MessageDigest.getInstance(algorithm);
             byte[] buffer = new byte[65536];
             int read;
             while ((read = in.read(buffer)) != -1) digest.update(buffer, 0, read);
