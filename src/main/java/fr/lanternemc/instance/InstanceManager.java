@@ -33,6 +33,10 @@ public final class InstanceManager {
                 try {
                     Instance instance = GSON.fromJson(Files.readString(json), Instance.class);
                     instance.dir = dir;
+                    if (instance.coverSeed == null) {   // anciennes instances : on garde la bannière actuelle
+                        instance.coverSeed = instance.name;
+                        save(instance);
+                    }
                     result.add(instance);
                 } catch (Exception e) {
                     System.out.println("Instance illisible ignorée : " + dir.getFileName());
@@ -49,6 +53,7 @@ public final class InstanceManager {
     public static Instance create(String name, String versionId, ModLoader loader, int ramMb) throws IOException {
         Instance instance = new Instance();
         instance.name = name;
+        instance.coverSeed = name;
         instance.versionId = versionId;
         instance.loader = loader;
         instance.ramMb = ramMb;

@@ -19,12 +19,28 @@ public class Instance {
     public int ramMb = 4096;
     public long createdAt;
     public long lastPlayed;   // 0 = jamais lancée
+    /** Graine de la bannière générée, fixée à la création : renommer l'instance ne la change pas. */
+    public String coverSeed;
 
     /** Dossier de l'instance (pas enregistré dans le JSON). */
     transient Path dir;
 
     public Path dir() {
         return dir;
+    }
+
+    /** Bannière choisie par le joueur (peut ne pas exister). */
+    public Path bannerFile() {
+        return dir.resolve("banner.png");
+    }
+
+    /** Icône carrée choisie par le joueur, comme une photo de profil (peut ne pas exister). */
+    public Path iconFile() {
+        return dir.resolve("icon.png");
+    }
+
+    public String coverSeed() {
+        return coverSeed != null ? coverSeed : name;
     }
 
     public Path gameDir() {

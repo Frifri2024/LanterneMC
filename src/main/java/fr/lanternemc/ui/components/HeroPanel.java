@@ -10,7 +10,7 @@ import java.awt.*;
 public class HeroPanel extends JPanel {
 
     private static final int ARC = 28;
-    private String coverName;
+    private Instance instance;
 
     public HeroPanel(LayoutManager layout) {
         super(layout);
@@ -20,7 +20,7 @@ public class HeroPanel extends JPanel {
 
     /** null = pas d'instance (fond neutre). */
     public void setInstance(Instance instance) {
-        coverName = instance == null ? null : instance.name;
+        this.instance = instance;
         repaint();
     }
 
@@ -30,8 +30,8 @@ public class HeroPanel extends JPanel {
         g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
         int w = getWidth(), h = getHeight();
 
-        if (coverName != null) {
-            InstanceCover.paint(g2, coverName, 0, 0, w, h, ARC, 28);
+        if (instance != null) {
+            InstanceCover.paintBanner(g2, instance, 0, 0, w, h, ARC, 28);
         } else {
             g2.setColor(Theme.CARD);
             g2.fillRoundRect(0, 0, w, h, ARC, ARC);
