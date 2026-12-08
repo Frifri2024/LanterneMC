@@ -20,7 +20,6 @@ import fr.lanternemc.ui.dialogs.NewInstanceDialog;
 import fr.lanternemc.ui.dialogs.ExportDialog;
 
 import javax.swing.*;
-import javax.swing.filechooser.FileNameExtensionFilter;
 import java.awt.*;
 import java.awt.image.BufferedImage;
 import java.lang.management.ManagementFactory;
@@ -66,6 +65,53 @@ public class LauncherFrame extends JFrame {
     private final JLabel welcomeLabel = Components.label("", 26, Font.BOLD, Theme.TEXT);
     private final HeroPanel hero = new HeroPanel(new BorderLayout());
     private final JPanel chips = Components.transparent(new FlowLayout(FlowLayout.LEFT, 8, 0));
+    /** Icône de l'instance sélectionnée, dans la bannière (crayon = cliquer pour la changer). */
+    private final JComponent heroIcon = new JComponent() {
+        private boolean hover;
+
+        {
+            addMouseListener(new java.awt.event.MouseAdapter() {
+                @Override
+                public void mouseEntered(java.awt.event.MouseEvent e) {
+                    hover = true;
+                    repaint();
+                }
+
+                @Override
+                public void mouseExited(java.awt.event.MouseEvent e) {
+                    hover = false;
+                    repaint();
+                }
+            });
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            if (selected == null) return;
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            int size = Math.min(getWidth(), getHeight()) - 8;
+            g2.setColor(new Color(0, 0, 0, 80));   // petite ombre
+            g2.fillRoundRect(0, 2, size + 4, size + 2, 22, 22);
+            InstanceCover.paintIcon(g2, selected, 2, 0, size, 20, 8, getFont().deriveFont(Font.BOLD, 34f));
+            if (hover) {   // survol : voile sombre + grand crayon
+                g2.setColor(new Color(0, 0, 0, 120));
+                g2.fillRoundRect(2, 0, size, size, 20, 20);
+                Icons.EDIT.of(28, Color.WHITE).paintIcon(this, g2, 2 + (size - 28) / 2, (size - 28) / 2);
+            }
+            g2.setColor(new Color(255, 255, 255, 40));
+            g2.drawRoundRect(2, 0, size - 1, size - 1, 20, 20);
+
+            // Pastille crayon en bas à droite
+            int badge = 26, bx = size + 6 - badge, by = size + 6 - badge;
+            g2.setColor(new Color(0x12161D));
+            g2.fillOval(bx - 2, by - 2, badge + 4, badge + 4);
+            g2.setColor(hover ? Theme.GREEN_LIGHT : Theme.GREEN);
+            g2.fillOval(bx, by, badge, badge);
+            Icons.EDIT.of(14, Color.WHITE).paintIcon(this, g2, bx + (badge - 14) / 2, by + (badge - 14) / 2);
+            g2.dispose();
+        }
+    };
     private final JLabel heroTitle = Components.label("", 40, Font.BOLD, Color.WHITE);
     private final JLabel heroSubtitle = Components.label("", 14, Font.PLAIN, new Color(255, 255, 255, 190));
     private final JLabel statusLabel = Components.label("Prêt", 13, Font.PLAIN, new Color(255, 255, 255, 170));
@@ -230,12 +276,32 @@ public class LauncherFrame extends JFrame {
         progressBar.setMaximumSize(new Dimension(340, 6));
         progressBar.setVisible(false);
 
-        JPanel info = Components.transparent(null);
-        info.setLayout(new BoxLayout(info, BoxLayout.Y_AXIS));
+        // Icône de l'instance (comme une photo de profil) à gauche du titre ; clic = la changer
+        heroIcon.setPreferredSize(new Dimension(76, 76));
+        heroIcon.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        heroIcon.setToolTipText("Changer l'icône");
+        heroIcon.addMouseListener(new java.awt.event.MouseAdapter() {
+            @Override
+            public void mouseClicked(java.awt.event.MouseEvent e) {
+                if (selected != null) chooseInstanceImage(selected, InstanceCover.Kind.ICON);
+            }
+        });
+        JPanel titles = Components.transparent(null);
+        titles.setLayout(new BoxLayout(titles, BoxLayout.Y_AXIS));
         for (JComponent c : new JComponent[]{heroTitle, heroSubtitle}) {
             c.setAlignmentX(Component.LEFT_ALIGNMENT);
-            info.add(c);
+            titles.add(c);
         }
+        JPanel identity = Components.transparent(new BorderLayout(18, 0));
+        JPanel iconBox = Components.transparent(new GridBagLayout());   // icône centrée verticalement
+        iconBox.add(heroIcon);
+        identity.add(iconBox, BorderLayout.WEST);
+        identity.add(titles, BorderLayout.CENTER);
+        identity.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        JPanel info = Components.transparent(null);
+        info.setLayout(new BoxLayout(info, BoxLayout.Y_AXIS));
+        info.add(identity);
         info.add(Box.createVerticalStrut(16));
         statusLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
         progressBar.setAlignmentX(Component.LEFT_ALIGNMENT);
@@ -401,6 +467,8 @@ public class LauncherFrame extends JFrame {
     /** Remplit la bannière et la carte "Réglages" avec l'instance sélectionnée. */
     private void updateHero() {
         hero.setInstance(selected);
+        heroIcon.setVisible(selected != null);
+        heroIcon.repaint();
         chips.removeAll();
         boolean has = selected != null;
         modsButton.setVisible(has && selected.loader != null && selected.loader.modrinthId != null);
@@ -484,7 +552,7 @@ public class LauncherFrame extends JFrame {
         return menu;
     }
 
-    private static void addMenuItem(JPopupMenu menu, String text, Icons icon, Runnable action) {
+    private static void addMenuItem(JComponent menu, String text, Icons icon, Runnable action) {
         JMenuItem item = new JMenuItem(text, icon.of(15, Theme.TEXT_DIM));
         item.setIconTextGap(10);
         item.addActionListener(e -> action.run());
@@ -510,6 +578,52 @@ public class LauncherFrame extends JFrame {
         instance.name = name.toString().trim();
         saveInstance(instance);
         refreshInstances();
+    }
+
+    /** Sous-menu "Apparence" : icône (comme une photo de profil) et bannière. */
+    private JMenu buildAppearanceMenu(Instance instance) {
+        JMenu menu = new JMenu("Apparence");
+        menu.setIcon(Icons.IMAGE.of(15, Theme.TEXT_DIM));
+        menu.setIconTextGap(10);
+        addMenuItem(menu, "Changer l'icône…", Icons.USER,
+                () -> chooseInstanceImage(instance, InstanceCover.Kind.ICON));
+        addMenuItem(menu, "Changer la bannière…", Icons.IMAGE,
+                () -> chooseInstanceImage(instance, InstanceCover.Kind.BANNER));
+        boolean icon = InstanceCover.hasImage(instance, InstanceCover.Kind.ICON);
+        boolean banner = InstanceCover.hasImage(instance, InstanceCover.Kind.BANNER);
+        if (icon || banner) menu.addSeparator();
+        if (icon) {
+            addMenuItem(menu, "Retirer l'icône", Icons.TRASH,
+                    () -> removeInstanceImage(instance, InstanceCover.Kind.ICON));
+        }
+        if (banner) {
+            addMenuItem(menu, "Retirer la bannière", Icons.TRASH,
+                    () -> removeInstanceImage(instance, InstanceCover.Kind.BANNER));
+        }
+        return menu;
+    }
+
+    private void chooseInstanceImage(Instance instance, InstanceCover.Kind kind) {
+        Path file = NativeFiles.open(this, (kind == InstanceCover.Kind.ICON ? "Icône" : "Bannière")
+                + " de « " + instance.name + " »", "Images", "png", "jpg", "jpeg", "gif", "bmp");
+        if (file == null) return;
+        try {
+            InstanceCover.setImage(instance, kind, file);
+            settings.lastInstance = instance.folderName();
+            refreshInstances();
+        } catch (Exception e) {
+            showError("Image invalide", e);
+        }
+    }
+
+    private void removeInstanceImage(Instance instance, InstanceCover.Kind kind) {
+        try {
+            InstanceCover.removeImage(instance, kind);
+            settings.lastInstance = instance.folderName();
+            refreshInstances();
+        } catch (Exception e) {
+            showError("Impossible de retirer l'image", e);
+        }
     }
 
     private void deleteInstance(Instance instance) {
@@ -542,11 +656,10 @@ public class LauncherFrame extends JFrame {
     }
 
     private void chooseSkinFile() {
-        JFileChooser chooser = new JFileChooser();
-        chooser.setFileFilter(new FileNameExtensionFilter("Skin Minecraft (*.png)", "png"));
-        if (chooser.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) return;
+        Path file = NativeFiles.open(this, "Choisir un skin Minecraft", "Skin Minecraft (.png)", "png");
+        if (file == null) return;
         try {
-            SkinManager.importFile(chooser.getSelectedFile());
+            SkinManager.importFile(file.toFile());
             showSkin();
         } catch (Exception e) {
             showError("Skin invalide", e);

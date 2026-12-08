@@ -5,6 +5,7 @@ import fr.lanternemc.instance.Instance;
 import fr.lanternemc.pack.PackExporter;
 import fr.lanternemc.pack.PackExporter.Format;
 import fr.lanternemc.ui.Icons;
+import fr.lanternemc.ui.NativeFiles;
 import fr.lanternemc.ui.Theme;
 import fr.lanternemc.ui.components.Animator;
 import fr.lanternemc.ui.components.Backdrop;
@@ -13,7 +14,6 @@ import fr.lanternemc.ui.components.Components;
 import javax.swing.*;
 import javax.swing.event.TreeExpansionEvent;
 import javax.swing.event.TreeWillExpandListener;
-import javax.swing.filechooser.FileNameExtensionFilter;
 import javax.swing.tree.*;
 import java.awt.*;
 import java.awt.event.KeyAdapter;
@@ -517,19 +517,12 @@ public class ExportDialog extends JDialog {
         // Choix de l'emplacement
         String extension = format == Format.MRPACK ? "mrpack" : "zip";
         String safeName = (name + "-" + version).replaceAll("[\\\\/:*?\"<>|]", "_");
-        JFileChooser chooser = new JFileChooser(defaultFolder());
-        chooser.setDialogTitle("Enregistrer le pack");
-        chooser.setFileFilter(new FileNameExtensionFilter(format == Format.MRPACK ? "Modpack Modrinth (*.mrpack)"
-                : "Archive ZIP (*.zip)", extension));
-        chooser.setSelectedFile(new File(defaultFolder(), safeName + "." + extension));
-        if (chooser.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) return;
-        File chosen = chooser.getSelectedFile();
-        if (!chosen.getName().toLowerCase(Locale.ROOT).endsWith("." + extension)) {
-            chosen = new File(chosen.getParentFile(), chosen.getName() + "." + extension);
-        }
-        if (chosen.exists() && JOptionPane.showConfirmDialog(this, chosen.getName() + " existe déjà. Le remplacer ?",
+        Path output = NativeFiles.save(this, "Enregistrer le pack", defaultFolder(), safeName + "." + extension,
+                format == Format.MRPACK ? "Modpack Modrinth" : "Archive ZIP", extension);
+        if (output == null) return;
+        if (!NativeFiles.asksBeforeOverwrite() && Files.exists(output)
+                && JOptionPane.showConfirmDialog(this, output.getFileName() + " existe déjà. Le remplacer ?",
                 "Exporter", JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION) return;
-        Path output = chosen.toPath();
 
         setBusy(true);
         new SwingWorker<Void, Object[]>() {

@@ -86,13 +86,9 @@ public class InstanceRow extends JComponent {
         }
 
         // Miniature : jaquette + initiale
+        // Miniature : icône de l'instance, sinon jaquette + initiale
         int size = 38, ix = 12, iy = (h - size) / 2;
-        InstanceCover.paint(g2, instance.name, ix, iy, size, size, 12, 6);
-        g2.setColor(Color.WHITE);
-        g2.setFont(getFont().deriveFont(Font.BOLD, 17f));
-        String letter = instance.name.substring(0, 1).toUpperCase();
-        FontMetrics fm = g2.getFontMetrics();
-        g2.drawString(letter, ix + (size - fm.stringWidth(letter)) / 2, iy + (size + fm.getAscent() - fm.getDescent()) / 2);
+        InstanceCover.paintIcon(g2, instance, ix, iy, size, 12, 6, getFont().deriveFont(Font.BOLD, 17f));
 
         // Textes
         int tx = ix + size + 12;

@@ -9,7 +9,7 @@ import java.awt.geom.*;
  * Dessinées sur une grille de 24×24 puis mises à l'échelle.
  */
 public enum Icons {
-    PLAY, PLUS, FOLDER, TERMINAL, MODS, MORE, USER, UPLOAD, TRASH, EDIT, CLOCK, MEMORY;
+    PLAY, PLUS, FOLDER, TERMINAL, MODS, MORE, USER, UPLOAD, TRASH, EDIT, CLOCK, MEMORY, IMAGE;
 
     public Icon of(int size, Color color) {
         return new Icon() {
@@ -118,6 +118,13 @@ public enum Icons {
                     g.draw(new Line2D.Double(px, 4, px, 7));
                     g.draw(new Line2D.Double(px, 17, px, 20));
                 }
+            }
+            case IMAGE -> {
+                g.draw(new RoundRectangle2D.Double(3, 4, 18, 16, 4, 4));
+                g.draw(new Ellipse2D.Double(7, 7.5, 3.5, 3.5));
+                Path2D p = new Path2D.Double();
+                p.moveTo(3.5, 17.5); p.lineTo(9, 12.5); p.lineTo(13, 16); p.lineTo(16, 13); p.lineTo(20.5, 17.5);
+                g.draw(p);
             }
         }
     }
