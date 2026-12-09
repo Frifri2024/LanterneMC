@@ -3,14 +3,12 @@ package fr.lanternemc.ui.dialogs;
 import com.formdev.flatlaf.FlatClientProperties;
 import fr.lanternemc.download.Downloader;
 import fr.lanternemc.instance.Instance;
-import fr.lanternemc.mods.InstalledMod;
+import fr.lanternemc.mods.ModFile;
 import fr.lanternemc.mods.ModManager;
 import fr.lanternemc.mods.ModProject;
 import fr.lanternemc.mods.ModrinthApi;
 import fr.lanternemc.mods.SearchPage;
 import fr.lanternemc.ui.Theme;
-import fr.lanternemc.ui.components.Animator;
-import fr.lanternemc.ui.components.Backdrop;
 import fr.lanternemc.ui.components.Components;
 import fr.lanternemc.ui.components.Pagination;
 import fr.lanternemc.util.Http;
@@ -18,8 +16,6 @@ import fr.lanternemc.util.Http;
 import javax.imageio.ImageIO;
 import javax.swing.*;
 import java.awt.*;
-import java.awt.event.WindowAdapter;
-import java.awt.event.WindowEvent;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.util.LinkedHashMap;
@@ -40,8 +36,12 @@ public class ModsDialog extends JDialog {
     private final JTextField searchField = new JTextField();
     private final DefaultListModel<ModProject> results = new DefaultListModel<>();
     private final JList<ModProject> resultList = new JList<>(results);
-    private final DefaultListModel<InstalledMod> installedModel = new DefaultListModel<>();
-    private final JList<InstalledMod> installedList = new JList<>(installedModel);
+    private final DefaultListModel<ModFile> installedModel = new DefaultListModel<>();
+    private final JList<ModFile> installedList = new JList<>(installedModel);
+    private final JButton enableButton = new JButton("Activer");
+    private final JButton disableButton = new JButton("Désactiver");
+    private final JButton deleteButton = new JButton("Supprimer");
+    private final JLabel installedCount = Components.label(" ", 12, Font.PLAIN, Theme.TEXT_DIM);
     private final JButton installButton = Components.primaryButton("Installer");
     private final Pagination pagination = new Pagination(this::loadPage);
     private String currentQuery = "";
@@ -120,17 +120,42 @@ public class ModsDialog extends JDialog {
     }
 
     private JComponent buildInstalledTab() {
-        installedList.setCellRenderer((list, mod, index, selected, focus) -> {
-            JLabel l = new JLabel("<html><b>" + escape(mod.title()) + "</b>&nbsp;&nbsp;<font color='#A8B0BC'>"
-                    + escape(mod.versionNumber()) + " · " + escape(mod.fileName()) + "</font></html>");
-            l.setBorder(BorderFactory.createEmptyBorder(8, 10, 8, 10));
-            l.setOpaque(true);
-            l.setBackground(selected ? list.getSelectionBackground() : list.getBackground());
-            return l;
+        installedList.setCellRenderer(new ModFileRenderer());
+        installedList.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
+        installedList.addListSelectionListener(e -> updateInstalledButtons());
+        // Clic sur la case = activer / désactiver ce mod
+        installedList.addMouseListener(new java.awt.event.MouseAdapter() {
+            @Override
+            public void mousePressed(java.awt.event.MouseEvent e) {
+                int index = installedList.locationToIndex(e.getPoint());
+                if (index < 0 || !installedList.getCellBounds(index, index).contains(e.getPoint())) return;
+                if (e.getX() < 40) {
+                    ModFile mod = installedModel.get(index);
+                    setModsEnabled(List.of(mod), !mod.enabled());
+                }
+            }
+        });
+        // Clavier : Espace = activer / désactiver, Suppr = supprimer
+        installedList.getInputMap().put(KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_SPACE, 0), "toggle");
+        installedList.getActionMap().put("toggle", new AbstractAction() {
+            @Override
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                List<ModFile> selected = installedList.getSelectedValuesList();
+                if (!selected.isEmpty()) setModsEnabled(selected, !selected.get(0).enabled());
+            }
+        });
+        installedList.getInputMap().put(KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_DELETE, 0), "delete");
+        installedList.getActionMap().put("delete", new AbstractAction() {
+            @Override
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                deleteSelected();
+            }
         });
 
-        JButton removeButton = new JButton("Supprimer");
-        removeButton.addActionListener(e -> removeSelected());
+        enableButton.addActionListener(e -> setModsEnabled(installedList.getSelectedValuesList(), true));
+        disableButton.addActionListener(e -> setModsEnabled(installedList.getSelectedValuesList(), false));
+        deleteButton.addActionListener(e -> deleteSelected());
+        deleteButton.putClientProperty(FlatClientProperties.STYLE, "foreground: #F87171");
         JButton folderButton = new JButton("Ouvrir le dossier mods");
         folderButton.addActionListener(e -> {
             try {
@@ -141,14 +166,28 @@ public class ModsDialog extends JDialog {
             }
         });
 
-        JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
-        actions.add(folderButton);
-        actions.add(removeButton);
+        JLabel hint = Components.label("Clique sur la case pour activer / désactiver · Ctrl ou Maj pour en choisir plusieurs",
+                12, Font.PLAIN, Theme.TEXT_MUTED);
+        JPanel top = new JPanel(new BorderLayout());
+        top.add(installedCount, BorderLayout.WEST);
+        top.add(hint, BorderLayout.EAST);
+
+        JPanel left = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+        left.add(folderButton);
+        JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        right.add(enableButton);
+        right.add(disableButton);
+        right.add(deleteButton);
+        JPanel actions = new JPanel(new BorderLayout());
+        actions.add(left, BorderLayout.WEST);
+        actions.add(right, BorderLayout.EAST);
 
         JPanel panel = new JPanel(new BorderLayout(0, 10));
         panel.setBorder(BorderFactory.createEmptyBorder(12, 12, 6, 12));
+        panel.add(top, BorderLayout.NORTH);
         panel.add(new JScrollPane(installedList), BorderLayout.CENTER);
         panel.add(actions, BorderLayout.SOUTH);
+        updateInstalledButtons();
         return panel;
     }
 
@@ -231,22 +270,74 @@ public class ModsDialog extends JDialog {
         }.execute();
     }
 
-    private void removeSelected() {
-        InstalledMod mod = installedList.getSelectedValue();
-        if (mod == null) return;
-        try {
-            manager.remove(mod.projectId());
-            status.setText(mod.title() + " supprimé");
-        } catch (Exception e) {
-            status.setText("Erreur : " + rootMessage(e));
+    /** Active ou désactive les mods donnés (renommage en .disabled). */
+    private void setModsEnabled(List<ModFile> selection, boolean enabled) {
+        if (selection.isEmpty()) return;
+        int done = 0;
+        for (ModFile mod : selection) {
+            try {
+                manager.setEnabled(mod, enabled);
+                done++;
+            } catch (Exception e) {
+                status.setText("Impossible de modifier " + mod.title() + " (le jeu est-il ouvert ?) : " + rootMessage(e));
+            }
         }
+        if (done > 0) {
+            status.setText((done == 1 ? selection.get(0).title() : done + " mods") + (enabled ? " activé" : " désactivé")
+                    + (done > 1 ? "s" : ""));
+        }
+        refreshInstalled(selection);
+    }
+
+    /** Supprime les mods sélectionnés, après confirmation. */
+    private void deleteSelected() {
+        List<ModFile> selection = installedList.getSelectedValuesList();
+        if (selection.isEmpty()) return;
+        String what = selection.size() == 1 ? "« " + selection.get(0).title() + " »" : selection.size() + " mods";
+        int answer = JOptionPane.showConfirmDialog(this, "Supprimer " + what + " de cette instance ?\nLe fichier sera effacé.",
+                "Supprimer", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
+        if (answer != JOptionPane.YES_OPTION) return;
+        int done = 0;
+        for (ModFile mod : selection) {
+            try {
+                manager.delete(mod);
+                done++;
+            } catch (Exception e) {
+                status.setText("Impossible de supprimer " + mod.title() + " (le jeu est-il ouvert ?) : " + rootMessage(e));
+            }
+        }
+        if (done > 0) status.setText((done == 1 ? selection.get(0).title() + " supprimé" : done + " mods supprimés"));
         refreshInstalled();
         resultList.repaint();
     }
 
     private void refreshInstalled() {
+        refreshInstalled(List.of());
+    }
+
+    /** Recharge la liste en gardant sélectionnés les mods donnés. */
+    private void refreshInstalled(List<ModFile> keepSelected) {
+        java.util.Set<String> names = new java.util.HashSet<>();
+        keepSelected.forEach(m -> names.add(m.fileName()));
         installedModel.clear();
-        manager.installed().forEach(installedModel::addElement);
+        List<ModFile> files = manager.files();
+        files.forEach(installedModel::addElement);
+        List<Integer> indices = new java.util.ArrayList<>();
+        for (int i = 0; i < files.size(); i++) if (names.contains(files.get(i).fileName())) indices.add(i);
+        installedList.setSelectedIndices(indices.stream().mapToInt(Integer::intValue).toArray());
+
+        long disabled = files.stream().filter(m -> !m.enabled()).count();
+        installedCount.setText(files.isEmpty() ? "Aucun mod installé"
+                : files.size() + " mod" + (files.size() > 1 ? "s" : "")
+                + (disabled > 0 ? " · " + disabled + " désactivé" + (disabled > 1 ? "s" : "") : ""));
+        updateInstalledButtons();
+    }
+
+    private void updateInstalledButtons() {
+        List<ModFile> selection = installedList.getSelectedValuesList();
+        enableButton.setEnabled(selection.stream().anyMatch(m -> !m.enabled()));
+        disableButton.setEnabled(selection.stream().anyMatch(ModFile::enabled));
+        deleteButton.setEnabled(!selection.isEmpty());
     }
 
     private void updateInstallButton() {
@@ -285,6 +376,35 @@ public class ModsDialog extends JDialog {
                     + (installed ? "&nbsp;&nbsp;<font color='#4CA334'>✓ Installé</font>" : "") + "</html>");
             description.setText(p.description());
             icon.setIcon(iconFor(p));
+            setBackground(selected ? list.getSelectionBackground() : list.getBackground());
+            return this;
+        }
+    }
+
+    /** Ligne d'un mod installé : case à cocher (activé), nom, version / fichier, étiquette "Désactivé". */
+    private static class ModFileRenderer extends JPanel implements ListCellRenderer<ModFile> {
+
+        private final JCheckBox box = new JCheckBox();
+        private final JLabel text = new JLabel();
+
+        ModFileRenderer() {
+            super(new BorderLayout(10, 0));
+            setBorder(BorderFactory.createEmptyBorder(6, 10, 6, 10));
+            box.setOpaque(false);
+            add(box, BorderLayout.WEST);
+            add(text, BorderLayout.CENTER);
+        }
+
+        @Override
+        public Component getListCellRendererComponent(JList<? extends ModFile> list, ModFile mod, int index,
+                                                      boolean selected, boolean focus) {
+            box.setSelected(mod.enabled());
+            String details = (mod.version().isEmpty() ? "" : escape(mod.version()) + " · ") + escape(mod.fileName());
+            text.setText("<html><font color='" + (mod.enabled() ? "#F3F5F8" : "#667085") + "'><b>" + escape(mod.title())
+                    + "</b></font>&nbsp;&nbsp;<font color='" + (mod.enabled() ? "#A8B0BC" : "#667085") + "'>" + details + "</font>"
+                    + (mod.enabled() ? "" : "&nbsp;&nbsp;<font color='#F5A524'>Désactivé</font>")
+                    + (mod.projectId() == null ? "&nbsp;&nbsp;<font color='#667085'>(ajouté à la main)</font>" : "")
+                    + "</html>");
             setBackground(selected ? list.getSelectionBackground() : list.getBackground());
             return this;
         }
