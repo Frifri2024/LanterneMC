@@ -186,7 +186,7 @@ public class LauncherFrame extends JFrame {
         if (logo != null) brand.add(new JLabel(new ImageIcon(logo.getScaledInstance(36, 36, Image.SCALE_SMOOTH))));
         JPanel brandText = Components.transparent(new GridLayout(2, 1));
         brandText.add(Components.label("LanterneMC", 17, Font.BOLD, Theme.TEXT));
-        brandText.add(Components.label("Version " + LanterneMC.VERSION, 11, Font.PLAIN, Theme.TEXT_MUTED));
+        brandText.add(Components.label("Version " + LanterneMC.VERSION + " · par " + LanterneMC.AUTHOR, 11, Font.PLAIN, Theme.TEXT_MUTED));
         brand.add(brandText);
 
         // Profil : avatar + pseudo
@@ -243,9 +243,15 @@ public class LauncherFrame extends JFrame {
         bottom.add(folder);
         bottom.add(logs);
 
+        JLabel credit = Components.label("Créé par " + LanterneMC.AUTHOR, 11, Font.PLAIN, Theme.TEXT_MUTED);
+        credit.setHorizontalAlignment(SwingConstants.CENTER);
+        JPanel footer = Components.transparent(new BorderLayout(0, 10));
+        footer.add(bottom, BorderLayout.CENTER);
+        footer.add(credit, BorderLayout.SOUTH);
+
         sidebar.add(top, BorderLayout.NORTH);
         sidebar.add(scroll, BorderLayout.CENTER);
-        sidebar.add(bottom, BorderLayout.SOUTH);
+        sidebar.add(footer, BorderLayout.SOUTH);
         return sidebar;
     }
 
